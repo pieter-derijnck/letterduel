@@ -230,7 +230,10 @@ async function settle(m, showIt) {
     }
     if (showIt) showDuelResult(m, A, B, pa, pb, delta);
     return true;
-  } catch { return null; }
+  } catch (err) {
+    if (showIt && isLost(err)) duelLost(err);
+    return null;
+  }
   finally { settling.delete(m.id); }
 }
 function showDuelResult(m, A, B, pa, pb, delta) {
@@ -326,8 +329,18 @@ function pushProgress(done, solved, left) {
   const g = game, ms = Math.min(DUEL_MS, Math.round(performance.now() - g.start));
   const body = { rows: g.pats, n: g.guesses.length, done, solved, ms, ...(left ? { left: true } : {}) };
   if (done) body.words = g.guesses;
-  pushing = pushing.then(() => pRef(g.mid, myId).set(body)).catch(() => {});
+  pushing = pushing.then(() => pRef(g.mid, myId).set(body)).catch(err => { if (isLost(err) && game === g) duelLost(err); });
   return pushing;
+}
+/** De server kent dit duel niet meer (bv. herstart zonder bewaarde data). */
+const isLost = err => err && ['not_found', 'permission_denied', 'unauthenticated'].includes(err.code);
+function duelLost(err) {
+  if (!game || game.lost) return;
+  game.lost = true; game.done = true; game.live = false; game.settled = true;
+  clearInterval(game.timer); clearInterval(game.poll);
+  modal(`<h2>Duel weggevallen</h2><p class="sub" style="margin:0">De server is herstart en kent dit duel niet meer, dus je tegenstander ziet je zetten niet. Dit duel telt niet mee voor je ELO.</p><button class="go" id="okBtn">Terug</button>`);
+  // Is ook je login weg (server zonder bewaarde data), herlaad dan zodat je opnieuw kan inloggen.
+  $('okBtn').onclick = () => { closeModal(); endGame(); if (err?.code === 'unauthenticated') location.reload(); };
 }
 async function finish(solved, left) {
   if (game.done) return;
