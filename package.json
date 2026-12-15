@@ -1,0 +1,13 @@
+{
+  "name": "letterduel",
+  "version": "1.0.0",
+  "description": "Letterduel: ranked woordduel in de browser (HTML/CSS/JS + kleine Node-server).",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node --watch server/server.js",
+    "test": "node --test tests/*.test.js"
+  }
+}

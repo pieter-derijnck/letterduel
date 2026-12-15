@@ -1,0 +1,14 @@
+# Voorbeeld systemd-service (Linux-server). Kopieer naar /etc/systemd/system/letterduel.service
+[Unit]
+Description=Letterduel
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/letterduel
+ExecStart=/usr/bin/node server/server.js
+Environment=PORT=3000
+Restart=always
+User=www-data
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,123 @@
+# Letterduel
+
+Een ranked woordduel in de browser: twee spelers raden hetzelfde Engelse woord van vijf letters, wie het snelst en met de minste pogingen raadt wint en pakt de ELO. Daarnaast een solo ladder (moeilijkere woorden naarmate je rating stijgt), vrienden, privé duels en een ranglijst.
+
+Gewone HTML, CSS en JavaScript (ES-modules), zonder build-stap. De server is een klein Node.js-script zonder dependencies.
+
+## Mappenstructuur
+
+```
+wordle_game_ranked/
+├─ index.html            ← doorverwijzing naar public/ (voor Live Server)
+├─ public/                 ← alles wat de browser krijgt (dit is de "website")
+│  ├─ index.html
+│  ├─ css/style.css
+│  ├─ assets/favicon.svg
+│  ├─ data/words.json      ← woordenlijsten (geldige woorden + oplossingen)
+│  └─ js/
+│     ├─ app.js            ← UI, matchmaking, spelverloop
+│     ├─ config.js         ← kies backend (auto / local / server) en API-adres
+│     ├─ game/logic.js     ← spelregels: kleuren, punten, ELO
+│     ├─ game/words.js     ← laadt words.json
+│     ├─ ui/dom.js         ← kleine DOM-hulpjes
+│     └─ api/              ← de data-laag
+│        ├─ index.js       ← kiest automatisch lokaal of server
+│        ├─ db.js          ← database-API die de game gebruikt
+│        ├─ local.js       ← lokale mock (localStorage) voor Live Server
+│        ├─ remote.js      ← praat met de Node-server
+│        ├─ query.js       ← query-logica (gedeeld met de server)
+│        └─ rules.js       ← wie mag wat schrijven (gedeeld met de server)
+├─ server/
+│  ├─ server.js            ← webserver + API + live updates
+│  ├─ store.js             ← opslag (JSON-bestand), vervangbaar door een echte DB
+│  └─ data/                ← hier komt db.json (staat in .gitignore)
+├─ tests/                  ← npm test
+├─ tools/build_words.py    ← woordenlijst opnieuw genereren
+├─ deploy/                 ← voorbeeldconfig voor nginx en systemd
+├─ Dockerfile
+└─ package.json
+```
+
+## Preview met VS Code Live Server
+
+1. Open de map `wordle_game_ranked` in VS Code en installeer de extensie **Live Server** (Ritwick Dey).
+2. Klik rechtsonder op **Go Live**. Je browser opent de projectmap, en `index.html` in de hoofdmap stuurt je meteen door naar `public/`, dus het spel staat op `http://127.0.0.1:5500/public/`.
+   Of: rechtsklik op `public/index.html` → **Open with Live Server**.
+
+Wil je dat Live Server meteen `public/` als hoofdmap gebruikt (adres `http://127.0.0.1:5500/`), maak dan `.vscode/settings.json` aan met:
+
+```json
+{
+  "liveServer.settings.root": "/public",
+  "liveServer.settings.ignoreFiles": ["server/**", "tests/**", "tools/**"]
+}
+```
+
+Live Server heeft geen backend, dus het spel draait dan in **lokale testmodus** (blauwe balk bovenaan): spelers, ELO, vrienden en duels staan in de `localStorage` van je browser.
+
+- **Duel testen:** open een tweede tabblad op hetzelfde adres en log in met een andere naam. Klik in beide tabbladen op *Zoek tegenstander*.
+- **Alles wissen:** typ `letterduelReset()` in de browserconsole.
+- In de console zie je één keer een 404 op `/api/health`. Dat is normaal: zo merkt het spel dat er geen server draait.
+
+Open `index.html` niet door erop te dubbelklikken (`file://`): browsers laden dan geen JS-modules of `words.json`.
+
+## De echte server draaien
+
+Je hebt [Node.js](https://nodejs.org) 18 of nieuwer nodig. Er valt niets te installeren.
+
+```bash
+npm start          # http://localhost:3000
+npm run dev        # zelfde, herstart automatisch bij wijzigingen
+npm test           # tests voor spelregels, schrijfregels en queries
+```
+
+De server serveert de map `public/` en de API onder `/api/`. Het spel merkt dat er een server is en schakelt vanzelf over op echte accounts (naam + wachtwoord), een gedeelde ranglijst en live duels tussen verschillende computers. Data komt in `server/data/db.json`.
+
+Instellingen via omgevingsvariabelen:
+
+| Variabele     | Standaard               | Betekenis                                  |
+|---------------|-------------------------|--------------------------------------------|
+| `PORT`        | `3000`                  | poort                                       |
+| `HOST`        | `0.0.0.0`               | netwerkinterface                            |
+| `DATA_FILE`   | `server/data/db.json`   | waar de data bewaard wordt                  |
+| `CORS_ORIGIN` | `*`                     | toegestane origin als de front-end elders draait |
+
+## Online zetten
+
+**Optie A: één Node-server (aanbevolen).** Zet de map op een VPS of een host met Node (bv. Render, Railway, Fly.io), start met `npm start` en zet er een reverse proxy met HTTPS voor. Een voorbeeld staat in `deploy/nginx.conf.example`, en `deploy/letterduel.service.example` houdt de server draaiende met systemd. Belangrijk bij een proxy: zet buffering uit voor `/api/events` (live updates).
+
+**Optie B: Docker.**
+
+```bash
+docker build -t letterduel .
+docker run -p 3000:3000 -v letterduel-data:/app/server/data letterduel
+```
+
+**Optie C: front-end en API apart.** Host `public/` op een statische host (Netlify, GitHub Pages, gewone webhosting) en de server ergens anders. Zet dan in `public/js/config.js` `API_BASE` op het adres van de server en `BACKEND` op `'server'`, en zet `CORS_ORIGIN` op de server op het domein van je site.
+
+Alleen `public/` uploaden naar gewone webhosting zonder Node werkt ook, maar dan blijft het spel in lokale testmodus (iedere bezoeker speelt alleen in zijn eigen browser).
+
+## Hoe de data-laag werkt
+
+De game praat alleen met `db` (`js/api/db.js`): documenten zoals `players/{uid}`, `matches/{id}`, `matches/{id}/p/{uid}`, `requests/{id}` en `lobby/ranked`, met `get`, `set`, `update`, `delete`, queries en live `onSnapshot`. Daaronder zit een driver:
+
+- `local.js` bewaart alles in `localStorage` en hoort wijzigingen van andere tabbladen via het `storage`-event.
+- `remote.js` stuurt alles naar de server (REST) en krijgt live updates via Server-Sent Events.
+
+De schrijfregels in `rules.js` (alleen je eigen profiel, alleen je eigen voortgang in een duel waar je in zit, enz.) gelden in beide modi; op de server zijn ze de echte beveiliging.
+
+Een andere database gebruiken (SQLite, Postgres, Firebase…)? Vervang `server/store.js`, of schrijf een nieuwe driver naast `local.js`/`remote.js` met dezelfde functies.
+
+## Goed om te weten voor productie
+
+- **ELO en scores worden nog in de browser berekend** en dan opgeslagen. De regels beperken wie wat schrijft, maar een handige speler kan zijn eigen rating aanpassen. Wil je dat dichttimmeren, verplaats dan de afrekening van een duel (`settle` in `app.js`) en de solo-uitslag naar de server; de rekenregels staan al los in `js/game/logic.js`.
+- De JSON-opslag is prima voor een paar honderd spelers. Daarboven: een echte database via `store.js`.
+- Er is nog geen rate limiting op inloggen; zet dat in je reverse proxy of voeg het toe in `server.js`.
+
+## Woordenlijsten en licentie
+
+- Geldige woorden: ENABLE-woordenlijst (publiek domein).
+- Moeilijkheid van oplossingen: gebaseerd op [FrequencyWords](https://github.com/hermitdave/FrequencyWords) van Hermit Dave (CC BY-SA 4.0).
+- De volgorde van de oplossingen in `words.json` bepaalt de woordrating (600–2000) in de solo ladder; genereer opnieuw met `tools/build_words.py`.
+
+Letterduel is een eigen spel en niet verbonden met andere woordspellen.

@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Letterduel</title>
+<meta name="description" content="Letterduel: een ranked woordduel. Raad hetzelfde Engelse woord van vijf letters sneller dan je tegenstander.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script type="module" src="js/app.js"></script>
+</head>
+</head>
+<body>
+<header>
+  <div class="logo" aria-label="Letterduel"><b>L</b><b>E</b><b>T</b><span style="margin-left:6px">TERDUEL</span></div>
+  <nav>
+    <a href="#spelen" data-v="spelen">Spelen</a>
+    <a href="#ranglijst" data-v="ranglijst">Ranglijst</a>
+    <a href="#vrienden" data-v="vrienden">Vrienden <span id="reqBadge"></span></a>
+  </nav>
+  <div id="who">Verbinden…</div>
+</header>
+<main>
+  <div id="warn" class="banner" hidden></div>
+  <div id="modeTag" class="banner info" hidden>Lokale testmodus: geen server gevonden, dus alle data staat in deze browser. Open een tweede tabblad met een andere spelersnaam om een duel te testen. Start <code>npm start</code> voor de echte server.</div>
+  <div id="invites"></div>
+
+  <section id="v-spelen">
+    <div class="hero">
+      <div>
+        <h1>Raad het woord sneller dan je tegenstander.</h1>
+        <p class="sub">Vijf letters, zes pogingen, drie minuten. Hetzelfde Engelse woord voor jullie allebei: wie het snelst en met de minste pogingen raadt, scoort de meeste punten en pakt de ELO.</p>
+      </div>
+      <div class="demo" aria-hidden="true">
+        <div><span class="c0">c</span><span class="c1">r</span><span class="c1">a</span><span class="c0">n</span><span class="c1">e</span></div>
+        <div><span class="c2">e</span><span class="c2">x</span><span class="c0">i</span><span class="c0">s</span><span class="c1">t</span></div>
+        <div><span class="c2">e</span><span class="c2">x</span><span class="c2">t</span><span class="c2">r</span><span class="c2">a</span></div>
+      </div>
+    </div>
+    <div class="modes">
+      <div class="card">
+        <h2>Ranked duel</h2>
+        <div class="big"><span id="myElo">1000</span><small>ELO</small></div>
+        <p id="duelStats">Nog geen duels gespeeld.</p>
+        <p id="queueInfo"></p>
+        <div class="row">
+          <button class="go" id="findBtn">Zoek tegenstander</button>
+          <button class="ghost" id="cancelBtn" hidden>Stop zoeken</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Solo ladder</h2>
+        <div class="big"><span id="mySolo">1000</span><small>solo-ELO</small></div>
+        <p id="soloStats">Speel tegen jezelf. Hoe hoger je rating, hoe moeilijker de woorden.</p>
+        <div class="row"><button class="go" id="soloBtn">Start solo</button></div>
+      </div>
+      <div class="card">
+        <h2>Privé duel</h2>
+        <p>Daag een vriend uit voor een potje zonder ELO. Voeg eerst vrienden toe via de ranglijst of zoekfunctie.</p>
+        <div id="friendQuick" class="list"></div>
+        <div class="row"><a href="#vrienden"><button class="ghost">Naar vrienden</button></a></div>
+      </div>
+    </div>
+    <div id="outgoing" style="margin-top:16px"></div>
+    <h2 style="margin-top:32px">Recente duels</h2>
+    <div id="history" class="list"></div>
+  </section>
+
+  <section id="v-ranglijst" hidden>
+    <h1>Ranglijst</h1>
+    <div class="tabs"><button id="tDuel" class="on">Duel</button><button id="tSolo">Solo</button></div>
+    <div class="scroll"><table><thead><tr><th class="n">#</th><th>Speler</th><th class="n" id="thR">ELO</th><th class="n" id="thG">W-V-G</th><th></th></tr></thead><tbody id="lb"></tbody></table></div>
+  </section>
+
+  <section id="v-vrienden" hidden>
+    <h1>Vrienden</h1>
+    <div class="cols">
+      <div>
+        <h2>Spelers zoeken</h2>
+        <input id="search" placeholder="Zoek op spelersnaam" autocomplete="off">
+        <div id="results" class="list" style="margin-top:10px"></div>
+        <h2 style="margin-top:24px">Verzoeken</h2>
+        <div id="reqs" class="list"></div>
+      </div>
+      <div>
+        <h2>Je vrienden</h2>
+        <div id="friends" class="list"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="v-game" hidden>
+    <div id="game">
+      <div>
+        <div class="hud">
+          <div><div class="lbl" id="gMode">Ranked duel</div><div class="pts" id="gPts"></div></div>
+          <div id="clock">3:00</div>
+          <button class="ghost" id="quitBtn">Opgeven</button>
+        </div>
+        <div id="msg"></div>
+        <div id="board"></div>
+        <div id="kb"></div>
+      </div>
+      <aside id="side">
+        <div class="lbl">Tegenstander</div>
+        <div class="nm" id="oppName">…</div>
+        <div class="mini" id="oppMini"></div>
+        <div class="lbl" id="oppState">Aan het raden</div>
+      </aside>
+    </div>
+  </section>
+</main>
+<div id="overlay" hidden><div class="modal" id="modal"></div></div>
+<footer>Woordenlijst: ENABLE (publiek domein), moeilijkheid op basis van <a href="https://github.com/hermitdave/FrequencyWords">FrequencyWords</a> van Hermit Dave (CC BY-SA 4.0). Letterduel is een eigen spel; de woorden zijn Engels.</footer>
+</body>
+</html>
