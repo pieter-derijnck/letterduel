@@ -19,6 +19,7 @@ wordle_game_ranked/
 │     ├─ config.js         ← kies backend (auto / local / server) en API-adres
 │     ├─ game/logic.js     ← spelregels: kleuren, punten, ELO
 │     ├─ game/words.js     ← laadt words.json
+│     ├─ game/engine.js    ← spelmotor/scheidsrechter: woord, gokken, tijd, punten, ELO
 │     ├─ game/bot.js       ← Letterbot: tegenstander voor het oefenduel
 │     ├─ ui/dom.js         ← kleine DOM-hulpjes
 │     └─ api/              ← de data-laag
@@ -27,7 +28,7 @@ wordle_game_ranked/
 │        ├─ local.js       ← lokale mock (localStorage) voor Live Server
 │        ├─ remote.js      ← praat met de Node-server
 │        ├─ query.js       ← query-logica (gedeeld met de server)
-│        └─ rules.js       ← wie mag wat schrijven (gedeeld met de server)
+│        └─ rules.js       ← wie mag wat lezen/schrijven (gedeeld met de server)
 ├─ server/
 │  ├─ server.js            ← webserver + API + live updates
 │  ├─ store.js             ← opslag: JSON-bestand of Supabase
@@ -140,13 +141,20 @@ De game praat alleen met `db` (`js/api/db.js`): documenten zoals `players/{uid}`
 - `local.js` bewaart alles in `localStorage` en hoort wijzigingen van andere tabbladen via het `storage`-event.
 - `remote.js` stuurt alles naar de server (REST) en krijgt live updates via Server-Sent Events.
 
-De schrijfregels in `rules.js` (alleen je eigen profiel, alleen je eigen voortgang in een duel waar je in zit, enz.) gelden in beide modi; op de server zijn ze de echte beveiliging.
+**Vals spelen kan niet.** Alles wat telt beslist de spelmotor (`js/game/engine.js`), via één API-call `db.game(actie, …)` → `POST /api/game` op de server:
+
+- De motor kiest het woord en bewaart het in `secrets/…`, dat geen speler kan lezen. Het woord komt pas in het duel te staan als het duel voorbij is.
+- Een gok gaat naar de server, die controleert het woord en geeft alleen het kleurpatroon terug.
+- De server meet de tijd (vanaf het einde van het aftellen), sluit duels af als de tijd om is, en berekent punten, ELO, solo-rating en gemiddelden.
+- Matchmaking, uitdagingen en het solo-woord (passend bij je rating) regelt ook de motor.
+
+De regels in `rules.js` zorgen dat spelers die data niet rechtstreeks kunnen schrijven (alleen vriendschapsverzoeken), en dat de letters van je tegenstander pas leesbaar zijn als jij klaar bent. In de lokale testmodus draait dezelfde motor in de browser: daar is niets geheim, maar het spel werkt precies hetzelfde. Het botduel draait altijd in de browser (oefenen, geen ELO).
 
 Een andere database gebruiken (SQLite, Postgres, Firebase…)? Vervang `server/store.js`, of schrijf een nieuwe driver naast `local.js`/`remote.js` met dezelfde functies.
 
 ## Goed om te weten voor productie
 
-- **ELO en scores worden nog in de browser berekend** en dan opgeslagen. De regels beperken wie wat schrijft, maar een handige speler kan zijn eigen rating aanpassen. Wil je dat dichttimmeren, verplaats dan de afrekening van een duel (`settle` in `app.js`) en de solo-uitslag naar de server; de rekenregels staan al los in `js/game/logic.js`.
+- Tijdens een deploy draaien kort twee serverinstanties; een duel dat precies dan loopt kan wegvallen (je krijgt dan de melding "Duel weggevallen").
 - De opslag (JSON-bestand of Supabase) houdt alles in het geheugen: prima voor een paar honderd tot een paar duizend spelers.
 - Er is nog geen rate limiting op inloggen; zet dat in je reverse proxy of voeg het toe in `server.js`.
 

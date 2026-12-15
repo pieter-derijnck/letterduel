@@ -9,8 +9,7 @@
  *   set(path, data) / update(path, partial) / delete(path)
  *   add(collection, data) -> id
  *   query({collection, where, orderBy, limit}) -> [{id, data}]
- *   acquire(path, ttlMs) -> boolean      (korte lease/lock, voor matchmaking)
- *   release(path)
+ *   game(action, args) -> resultaat      (spelmotor: gokken, matchmaking, ...)
  *   subscribe(fn(changedPath))  -> unsubscribe     ('*' = alles opnieuw laden)
  */
 import { parentOf, idOf, newId } from './query.js';
@@ -50,9 +49,6 @@ export function createDb(driver) {
       set: data => driver.set(path, data),
       update: data => driver.update(path, data),
       delete: () => driver.delete(path),
-      /** Lease voor korte kritieke secties (bv. de ranked-lobby). */
-      async acquire({ ttlMs = 5000 } = {}) { return { acquired: await driver.acquire(path, ttlMs) }; },
-      release: () => driver.release(path),
       onSnapshot(next, error) {
         return live(driver, p => p === path, async () => docSnap(path, await driver.get(path)), next, error);
       },
@@ -80,5 +76,8 @@ export function createDb(driver) {
     };
   }
 
-  return { doc, collection };
+  /** Actie bij de spelmotor (js/game/engine.js), bv. game('guess', {mid, word}). */
+  const game = (action, args = {}) => driver.game(action, args);
+
+  return { doc, collection, game };
 }

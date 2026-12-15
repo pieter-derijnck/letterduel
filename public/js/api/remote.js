@@ -37,8 +37,7 @@ export const driver = {
   delete: path => api('/api/doc', { op: 'delete', path }),
   add: async (collection, data) => (await api('/api/add', { collection, data })).id,
   query: async q => (await api('/api/query', q)).rows,
-  acquire: async (path, ttlMs) => (await api('/api/lease', { op: 'acquire', path, ttlMs })).acquired,
-  release: path => api('/api/lease', { op: 'release', path }),
+  game: (action, args) => api('/api/game', { action, args }),
   subscribe(fn) {
     listeners.add(fn);
     if (!source) connectEvents();

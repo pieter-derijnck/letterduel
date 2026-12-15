@@ -1,20 +1,21 @@
 /**
  * Letterduel — hoofdbestand van de front-end.
- * UI, routing, matchmaking en het spel zelf. Alle data gaat via `db`
- * (zie js/api), zodat dit bestand niet weet of het lokaal of op een server draait.
+ * UI, routing en het speelbord. Alle spelregels die tellen (woord, gokken, tijd,
+ * punten, ELO, matchmaking) beslist de spelmotor via `db.game(...)`: op de server,
+ * of in de lokale testmodus in de browser. Zo kan niemand vals spelen.
  */
 import { connect } from './api/index.js';
 import { loadWords } from './game/words.js';
-import { DUEL_MS, START_RATING, evalGuess, points, eloDelta, soloDelta, enc, dec } from './game/logic.js';
-import { $, esc, fmt, sleep, modal, closeModal } from './ui/dom.js';
+import { DUEL_MS, START_RATING, evalGuess, points } from './game/logic.js';
+import { $, esc, fmt, modal, closeModal } from './ui/dom.js';
 import { BOT_LEVELS, planBotGame, botState } from './game/bot.js';
 
-let VALID = new Set(), ANS = [], wordRating = () => START_RATING;
+let VALID = new Set(), ANS = [];
 let db = null, auth = null, mode = null, myId = null, me = null;
 let players = new Map(), matches = [], reqIn = [], reqOut = [], lobby = null;
 let searching = null, game = null, lbMode = 'elo';
 let unsubs = [];
-const handled = new Set(), settling = new Set();
+const handled = new Set();
 
 /* ---------- routing ---------- */
 function show(v) {
@@ -121,21 +122,27 @@ async function logout() {
 
 /* ---------- rendering ---------- */
 const pname = id => players.get(id)?.name || 'Speler';
+/** Gemiddelden over ranked duels: punten per duel en pogingen per geraden woord. */
+const avgPts = p => p?.games && p.ptsSum != null ? Math.round(p.ptsSum / p.games) : null;
+const avgGuesses = p => p?.solvedN ? (p.guessSum / p.solvedN).toFixed(1).replace('.', ',') : null;
 function renderMe() {
   if (!me) { $('who').textContent = myId ? 'Laden…' : 'Niet ingelogd'; return; }
   $('who').innerHTML = `<b>${esc(me.name)}</b>${mode === 'local' ? ' <span class="lbl">(lokaal)</span>' : ''} · <a href="#" id="logout" style="color:var(--mute)">uitloggen</a>`;
   $('logout').onclick = e => { e.preventDefault(); logout(); };
   $('myElo').textContent = me.elo; $('mySolo').textContent = me.solo;
-  $('duelStats').textContent = me.games ? `${me.games} duels · ${me.w} gewonnen, ${me.l} verloren, ${me.d} gelijk` : 'Nog geen duels gespeeld.';
+  $('duelStats').textContent = me.games
+    ? `${me.games} duels · ${me.w} gewonnen, ${me.l} verloren, ${me.d} gelijk` + (avgPts(me) != null ? ` · gem. ${avgPts(me)} punten` : '') + (avgGuesses(me) ? `, ${avgGuesses(me)} pogingen` : '')
+    : 'Nog geen duels gespeeld.';
   $('soloStats').textContent = me.soloGames ? `${me.soloGames} solo-potjes · ${me.soloWins} geraden · hoogste ${me.soloBest}` : 'Speel tegen jezelf. Hoe hoger je rating, hoe moeilijker de woorden.';
 }
 function renderLB() {
   const key = lbMode;
   const list = [...players.entries()].filter(([, p]) => key === 'elo' ? p.games > 0 : p.soloGames > 0).sort((a, b) => b[1][key] - a[1][key]);
   $('thR').textContent = key === 'elo' ? 'ELO' : 'Solo'; $('thG').textContent = key === 'elo' ? 'W-V-G' : 'Gespeeld';
+  $('thA').textContent = key === 'elo' ? 'Gem. punten' : ''; $('thP').textContent = key === 'elo' ? 'Gem. pogingen' : '';
   $('lb').innerHTML = list.length
-    ? list.map(([id, p], i) => `<tr class="${id === myId ? 'me' : ''}"><td class="n">${i + 1}</td><td>${esc(p.name)}</td><td class="n">${esc(p[key])}</td><td class="n">${key === 'elo' ? `${esc(p.w)}-${esc(p.l)}-${esc(p.d)}` : esc(p.soloGames)}</td><td>${friendBtn(id)}</td></tr>`).join('')
-    : `<tr><td colspan="5" class="empty">Nog niemand op deze ranglijst. Speel een potje en sta bovenaan.</td></tr>`;
+    ? list.map(([id, p], i) => `<tr class="${id === myId ? 'me' : ''}"><td class="n">${i + 1}</td><td>${esc(p.name)}</td><td class="n">${esc(p[key])}</td><td class="n">${key === 'elo' ? `${esc(p.w)}-${esc(p.l)}-${esc(p.d)}` : esc(p.soloGames)}</td><td class="n">${key === 'elo' ? esc(avgPts(p) ?? '–') : ''}</td><td class="n">${key === 'elo' ? esc(avgGuesses(p) ?? '–') : ''}</td><td>${friendBtn(id)}</td></tr>`).join('')
+    : `<tr><td colspan="7" class="empty">Nog niemand op deze ranglijst. Speel een potje en sta bovenaan.</td></tr>`;
 }
 function relation(id) {
   for (const r of reqOut) if (r.to === id) return r.status === 'accepted' ? 'friend' : 'sent';
@@ -178,7 +185,7 @@ function renderMatches() {
   $('history').innerHTML = done.length ? done.map(m => {
     const o = m.players.find(x => x !== myId), a = m.res[myId] ?? 0, b = m.res[o] ?? 0;
     const r = a > b ? 'Gewonnen' : a < b ? 'Verloren' : 'Gelijk';
-    return `<div class="item"><span class="nm">${r} tegen ${esc(pname(o))}</span><span class="meta">${esc(a)} – ${esc(b)} · ${m.mode === 'ranked' ? 'ranked' : 'privé'} · woord ${esc(dec(m.wd).toUpperCase())}</span></div>`;
+    return `<div class="item"><span class="nm">${r} tegen ${esc(pname(o))}</span><span class="meta">${esc(a)} – ${esc(b)} · ${m.mode === 'ranked' ? 'ranked' : 'privé'} · woord ${esc((m.word || '?').toUpperCase())}</span></div>`;
   }).join('') : '<p class="empty">Nog geen duels. Zoek een tegenstander of daag een vriend uit.</p>';
 }
 
@@ -190,125 +197,80 @@ document.addEventListener('click', async e => {
     if (d.add) { b.disabled = true; await db.collection('requests').add({ from: myId, to: d.add, status: 'pending', at: Date.now() }); }
     else if (d.acc) { const r = reqIn.find(x => x.from === d.acc); b.disabled = true; if (r) await db.doc('requests/' + r.id).update({ status: 'accepted' }); }
     else if (d.dec || d.rm) { const id = d.dec || d.rm; for (const r of [...reqIn.filter(x => x.from === id), ...reqOut.filter(x => x.to === id)]) await db.doc('requests/' + r.id).delete(); }
-    else if (d.ch) { b.disabled = true; await challenge(d.ch); location.hash = '#spelen'; }
-    else if (d.ia) { b.disabled = true; await db.doc('matches/' + d.ia).update({ status: 'live', liveAt: Date.now() }); }
-    else if (d.id) { await db.doc('matches/' + d.id).update({ status: 'declined' }); }
-    else if (d.ic) { await db.doc('matches/' + d.ic).update({ status: 'cancelled' }); }
+    else if (d.ch) { b.disabled = true; await db.game('challenge', { to: d.ch }); location.hash = '#spelen'; }
+    else if (d.ia) { b.disabled = true; await db.game('respond', { mid: d.ia, answer: 'accept' }); }
+    else if (d.id) { await db.game('respond', { mid: d.id, answer: 'decline' }); }
+    else if (d.ic) { await db.game('respond', { mid: d.ic, answer: 'cancel' }); }
   } catch (err) { toast('Dat lukte niet: ' + (err?.message || 'fout')); }
 });
 function toast(t) { $('queueInfo').textContent = t; }
 
-/* ---------- matchmaking ---------- */
-const duelWord = () => ANS[Math.floor(Math.random() * Math.floor(ANS.length * 0.6))];
-async function lockLobby() {
-  const ref = db.doc('lobby/ranked');
-  for (let i = 0; i < 8; i++) {
-    const r = await ref.acquire({ ttlMs: 5000 });
-    if (r.acquired) return ref;
-    await sleep(300 + Math.random() * 400);
-  }
-  throw new Error('lobby bezet');
-}
+/* ---------- matchmaking (de spelmotor koppelt spelers) ---------- */
+const duelWord = () => ANS[Math.floor(Math.random() * Math.floor(ANS.length * 0.6))]; // alleen voor het botduel
 async function findMatch() {
   if (!me || searching || game) return;
   $('findBtn').disabled = true; toast('Zoeken…');
-  let ref;
   try {
-    ref = await lockLobby();
-    const s = await ref.get(), w = s.exists ? s.data().waiting : null;
-    if (w && w.uid !== myId && Date.now() - w.at < 60000) {
-      const m = db.collection('matches').doc();
-      await m.set({ players: [w.uid, myId], mode: 'ranked', status: 'live', by: myId, createdAt: Date.now(), liveAt: Date.now(), wd: enc(duelWord()), elo: { [w.uid]: w.elo, [myId]: me.elo } });
-      await ref.set({ waiting: null });
-      toast('Tegenstander gevonden!');
-      $('findBtn').disabled = false; // anders blijft de knop na het duel uitgeschakeld
-    } else {
-      await ref.set({ waiting: { uid: myId, elo: me.elo, at: Date.now() } });
-      let t0 = Date.now(), beat = Date.now();
-      searching = setInterval(() => {
-        // Tijdens een botduel blijf je in de wachtrij; we vernieuwen je plek elke 20 s.
-        if (game?.mode === 'bot') {
-          t0 = Date.now();
-          if (Date.now() - beat > 20000) { beat = Date.now(); refreshQueue(); }
-          queueNote('Je staat in de wachtrij voor ranked. Vindt het spel iemand, dan stopt dit botduel.');
-          return;
-        }
-        const left = 60000 - (Date.now() - t0);
-        if (left <= 0) cancelSearch(); else toast('Zoeken naar een tegenstander… nog ' + fmt(left));
-      }, 500);
-      $('cancelBtn').hidden = false;
-    }
+    const r = await db.game('queue');
+    if (r.mid) { toast('Tegenstander gevonden!'); $('findBtn').disabled = false; return; }
+    let t0 = Date.now(), beat = Date.now();
+    searching = setInterval(() => {
+      // Je plek in de wachtrij elke 20 s vernieuwen (vooral tijdens een botduel).
+      if (Date.now() - beat > 20000) { beat = Date.now(); db.game('heartbeat').catch(() => {}); }
+      if (game?.mode === 'bot') {
+        t0 = Date.now();
+        queueNote('Je staat in de wachtrij voor ranked. Vindt het spel iemand, dan stopt dit botduel.');
+        return;
+      }
+      const left = 60000 - (Date.now() - t0);
+      if (left <= 0) cancelSearch(); else toast('Zoeken naar een tegenstander… nog ' + fmt(left));
+    }, 500);
+    $('cancelBtn').hidden = false;
   } catch (err) { toast('Zoeken lukte niet, probeer opnieuw.'); $('findBtn').disabled = false; }
-  finally { ref?.release().catch(() => {}); }
 }
 function queueNote(t) { $('gQueue').hidden = !t; $('gQueueTxt').textContent = t || ''; }
-async function refreshQueue() {
-  let ref;
-  try { ref = await lockLobby(); const s = await ref.get(); if (searching && s.exists && s.data().waiting?.uid === myId) await ref.set({ waiting: { uid: myId, elo: me.elo, at: Date.now() } }); }
-  catch { /* volgende keer opnieuw */ }
-  finally { ref?.release().catch(() => {}); }
-}
 async function cancelSearch(silent) {
   clearInterval(searching); searching = null; $('cancelBtn').hidden = true; $('findBtn').disabled = false; queueNote('');
   if (!silent) toast('Niemand gevonden. Probeer het zo nog eens, of daag een vriend uit.');
-  let ref;
-  try { ref = await lockLobby(); const s = await ref.get(); if (s.exists && s.data().waiting?.uid === myId) await ref.set({ waiting: null }); }
-  catch { /* negeren */ }
-  finally { ref?.release().catch(() => {}); }
+  await db.game('unqueue').catch(() => {});
 }
 $('findBtn').onclick = findMatch;
 $('cancelBtn').onclick = () => { cancelSearch(true); toast(''); };
 $('gQueueStop').onclick = () => { cancelSearch(true); toast(''); };
-async function challenge(fid) {
-  await db.collection('matches').add({ players: [myId, fid], mode: 'private', status: 'invite', by: myId, createdAt: Date.now(), wd: enc(duelWord()), elo: { [myId]: me.elo, [fid]: players.get(fid)?.elo ?? START_RATING } });
-}
 
-/* ---------- duels afhandelen ---------- */
+/* ---------- duels volgen ---------- */
 const pRef = (mid, uid) => db.doc(`matches/${mid}/p/${uid}`);
 async function onMatches() {
   renderMatches();
   for (const m of matches) {
-    if (m.status === 'live' && !handled.has(m.id) && !(game && game.mid === m.id)) {
-      handled.add(m.id);
-      if (game?.mode === 'bot') { closeModal(); endGame(); toast('Tegenstander gevonden! Het botduel is gestopt.'); }
-      if (searching) cancelSearch(true);
-      const s = await pRef(m.id, myId).get();
-      if (s.exists && s.data().done) { /* al klaar */ }
-      else if (s.exists || Date.now() - (m.liveAt || m.createdAt) > 45000 || game) {
-        await pRef(m.id, myId).set({ rows: s.exists ? s.data().rows || [] : [], n: 6, done: true, solved: false, ms: DUEL_MS, left: true });
-      } else { startDuel(m); continue; }
+    if (game?.mid === m.id) {
+      if (m.status === 'done' && !game.settled) showMatchResult(m);
+      continue;
     }
-    if (m.mode === 'ranked' && !(me?.rated || []).includes(m.id) && (m.status === 'live' || m.status === 'done') && !(game && game.mid === m.id)) settle(m, false);
+    if (m.status !== 'live' || handled.has(m.id)) continue;
+    handled.add(m.id);
+    const s = await pRef(m.id, myId).get().catch(() => null);
+    // Al eerder begonnen (bv. pagina herladen): dat telt als opgeven.
+    if (s?.exists) { if (!s.data().done) db.game('quit', { mid: m.id }).catch(() => {}); continue; }
+    if (game?.mode === 'bot') { closeModal(); endGame(); toast('Tegenstander gevonden! Het botduel is gestopt.'); }
+    if (game) { db.game('quit', { mid: m.id }).catch(() => {}); continue; }
+    if (searching) cancelSearch(true);
+    startDuel(m);
   }
 }
-async function settle(m, showIt) {
-  if (settling.has(m.id)) return null;
-  settling.add(m.id);
-  try {
-    const o = m.players.find(x => x !== myId);
-    const [a, b] = await Promise.all([pRef(m.id, myId).get(), pRef(m.id, o).get()]);
-    const pa = a.exists ? a.data() : null, pb = b.exists ? b.data() : null;
-    const over = (pa?.done && pb?.done) || Date.now() > (m.liveAt || m.createdAt) + DUEL_MS + 60000;
-    if (!over) return null;
-    const A = points(pa), B = points(pb);
-    if (m.status !== 'done') await db.doc('matches/' + m.id).update({ status: 'done', res: { [myId]: A, [o]: B } });
-    let delta = null;
-    if (m.mode === 'ranked' && me && !(me.rated || []).includes(m.id)) {
-      const S = A > B ? 1 : A < B ? 0 : 0.5;
-      delta = eloDelta(m.elo?.[myId] ?? me.elo, m.elo?.[o] ?? START_RATING, S);
-      await db.doc('players/' + myId).update({ elo: me.elo + delta, games: me.games + 1, w: me.w + (S === 1), l: me.l + (S === 0), d: me.d + (S === 0.5), rated: [...(me.rated || []).slice(-39), m.id] });
-    }
-    if (showIt) showDuelResult(m, A, B, pa, pb, delta);
-    return true;
-  } catch (err) {
-    if (showIt && isLost(err)) duelLost(err);
-    return null;
-  }
-  finally { settling.delete(m.id); }
-}
-function showDuelResult(m, A, B, pa, pb, delta) {
+async function showMatchResult(m) {
+  const g = game;
+  g.settled = true; g.done = true; g.live = false;
+  clearInterval(g.timer); $('quitBtn').hidden = true;
   const o = m.players.find(x => x !== myId);
-  showResult({ word: dec(m.wd), oppName: pname(o), A, B, pa, pb, note: delta !== null ? `<div class="delta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${delta} ELO</div>` : '<div class="lbl">Privé duel, geen ELO.</div>' });
+  const [a, b] = await Promise.all([pRef(m.id, myId).get(), pRef(m.id, o).get()]).catch(() => [null, null]);
+  if (game !== g) return;
+  const delta = m.delta?.[myId] ?? 0;
+  showResult({
+    word: m.word || '?', oppName: pname(o), A: m.res?.[myId] ?? 0, B: m.res?.[o] ?? 0,
+    pa: a?.exists ? a.data() : null, pb: b?.exists ? b.data() : null,
+    note: m.mode === 'ranked' ? `<div class="delta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${delta} ELO</div>` : '<div class="lbl">Privé duel, geen ELO.</div>',
+  });
 }
 function showResult({ word, oppName, A, B, pa, pb, note }) {
   word = word.toUpperCase();
@@ -352,11 +314,22 @@ function newGame(o) {
 function startDuel(m) {
   if (game) return;
   const o = m.players.find(x => x !== myId);
-  newGame({ mode: m.mode, mid: m.id, m, word: dec(m.wd), opp: o });
+  newGame({ mode: m.mode, mid: m.id, m, opp: o });
   $('oppName').textContent = pname(o); $('oppState').textContent = 'Aan het raden'; renderMini(null); spectateLabel(false);
-  game.unsub = pRef(m.id, o).onSnapshot(s => { if (!game || game.mid !== m.id) return; const p = s.exists ? s.data() : null; renderMini(p); if (game.done) trySettle(); }, () => {});
+  game.unsub = pRef(m.id, o).onSnapshot(s => { if (!game || game.mid !== m.id) return; renderMini(s.exists ? s.data() : null); }, () => {});
   let c = 3; say('Klaar…'); $('clock').textContent = '3';
-  const cd = setInterval(() => { c--; if (c > 0) { $('clock').textContent = c; } else { clearInterval(cd); say('Gaan!'); begin(); } }, 1000);
+  const g = game;
+  const cd = setInterval(async () => {
+    if (game !== g) return clearInterval(cd);
+    c--; if (c > 0) { $('clock').textContent = c; return; }
+    clearInterval(cd);
+    // Pas nu start jouw klok op de server.
+    const r = await db.game('start', { mid: m.id }).catch(err => ({ err }));
+    if (game !== g) return;
+    if (r.err && isLost(r.err)) return duelLost(r.err);
+    if (!r.started) { g.done = true; $('quitBtn').hidden = true; say('Te laat begonnen: dit duel telt als opgegeven. Wachten op de uitslag…'); return; }
+    say('Gaan!'); begin();
+  }, 1000);
 }
 /* ---------- botduel: werkt als een online duel, maar zonder server en ELO ---------- */
 function startBotDuel(level) {
@@ -408,7 +381,7 @@ function drawOpp() {
   const cur = live && !p?.done ? (live.cur || '') : '';
   $('oppMini').classList.toggle('spec', !!live);
   $('oppMini').innerHTML = Array.from({ length: 6 }, (_, i) => {
-    const g = guesses[i], pat = rows[i] || (g ? evalGuess(g, game.word) : null);
+    const g = guesses[i], pat = rows[i] || (g && game.word ? evalGuess(g, game.word) : null);
     const typing = !g && i === guesses.length ? cur : '';
     return `<div>${Array.from({ length: 5 }, (_, j) => {
       const ch = live ? (g ? g[j] : typing[j] || '') : '';
@@ -439,8 +412,9 @@ function pushLive() {
   setTimeout(() => {
     liveQueued = false;
     if (game !== g) return;
-    const body = { guesses: [...g.guesses], cur: g.done ? '' : g.cur };
-    liveChain = liveChain.then(() => db.doc(`matches/${g.mid}/live/${myId}`).set(body)).catch(() => {});
+    if (g.done) return;
+    const cur = g.cur;
+    liveChain = liveChain.then(() => db.game('typing', { mid: g.mid, cur })).catch(() => {});
   }, 250);
 }
 
@@ -451,11 +425,11 @@ function begin() {
     if (game.mode === 'solo') { $('clock').textContent = fmt(el); return; }
     const left = DUEL_MS - el;
     $('clock').textContent = fmt(left); $('clock').classList.toggle('low', left < 30000);
-    if (left <= 0) finish(false);
+    if (left <= 0) finish(false, false, { timeUp: true });
   }, 250);
 }
 function key(k) {
-  if (!game || !game.live || game.done) return;
+  if (!game || !game.live || game.done || game.busy) return;
   if (k === 'back') game.cur = game.cur.slice(0, -1);
   else if (k === 'enter') { submit(); return; }
   else if (/^[a-z]$/.test(k) && game.cur.length < 5) {
@@ -466,61 +440,63 @@ function key(k) {
   paintRow(game.guesses.length);
   pushLive();
 }
-function submit() {
-  const g = game.cur, row = $('board').children[game.guesses.length];
-  if (g.length < 5 || !VALID.has(g)) {
-    say(g.length < 5 ? 'Vijf letters nodig' : 'Geen geldig woord');
-    row.classList.remove('shake'); void row.offsetWidth; row.classList.add('shake');
-    return;
+async function submit() {
+  const g = game, word = g.cur, row = $('board').children[g.guesses.length];
+  const reject = t => { say(t); row.classList.remove('shake'); void row.offsetWidth; row.classList.add('shake'); };
+  if (word.length < 5) return reject('Vijf letters nodig');
+  if (!VALID.has(word)) return reject('Geen geldig woord');
+  let r;
+  if (g.mode === 'bot') {
+    const pattern = evalGuess(word, g.word);
+    r = { pattern, solved: pattern === '22222', done: pattern === '22222' || g.guesses.length === 5 };
+  } else {
+    // De server kent het woord en geeft alleen het kleurpatroon terug.
+    g.busy = true;
+    try { r = g.mode === 'solo' ? await db.game('soloGuess', { id: g.sid, word }) : await db.game('guess', { mid: g.mid, word }); }
+    catch (err) {
+      g.busy = false;
+      if (err.code === 'invalid_word') return reject('Geen geldig woord');
+      if (isLost(err)) return duelLost(err);
+      return say('Dat lukte niet: ' + (err.message || 'fout'));
+    }
+    g.busy = false;
+    if (game !== g) return;
+    if (r.timeUp) return finish(false, false, r);
   }
-  const p = evalGuess(g, game.word);
-  game.guesses.push(g); game.pats.push(p); game.cur = '';
-  paintRow(game.guesses.length - 1); paintKeys(); say(''); pushLive();
-  const solved = p === '22222';
-  if (solved || game.guesses.length === 6) finish(solved);
-  else if (game.mid) pushProgress(false, false);
-}
-let pushing = Promise.resolve();
-function pushProgress(done, solved, left) {
-  const g = game, ms = Math.min(DUEL_MS, Math.round(performance.now() - g.start));
-  const body = { rows: g.pats, n: g.guesses.length, done, solved, ms, ...(left ? { left: true } : {}) };
-  if (done) body.words = g.guesses;
-  pushing = pushing.then(() => pRef(g.mid, myId).set(body)).catch(err => { if (isLost(err) && game === g) duelLost(err); });
-  return pushing;
+  g.guesses.push(word); g.pats.push(r.pattern); g.cur = '';
+  paintRow(g.guesses.length - 1); paintKeys(); say('');
+  if (r.done) finish(r.solved, false, r);
 }
 /** De server kent dit duel niet meer (bv. herstart zonder bewaarde data). */
 const isLost = err => err && ['not_found', 'permission_denied', 'unauthenticated'].includes(err.code);
 function duelLost(err) {
   if (!game || game.lost) return;
   game.lost = true; game.done = true; game.live = false; game.settled = true;
-  clearInterval(game.timer); clearInterval(game.poll);
+  clearInterval(game.timer);
   modal(`<h2>Duel weggevallen</h2><p class="sub" style="margin:0">De server is herstart en kent dit duel niet meer, dus je tegenstander ziet je zetten niet. Dit duel telt niet mee voor je ELO.</p><button class="go" id="okBtn">Terug</button>`);
   // Is ook je login weg (server zonder bewaarde data), herlaad dan zodat je opnieuw kan inloggen.
   $('okBtn').onclick = () => { closeModal(); endGame(); if (err?.code === 'unauthenticated') location.reload(); };
 }
-async function finish(solved, left) {
+async function finish(solved, left, r) {
   if (game.done) return;
-  game.done = true; game.live = false; clearInterval(game.timer);
-  game.ms = Math.round(performance.now() - game.start); $('quitBtn').hidden = true;
-  if (game.mode === 'solo') return soloResult(solved);
-  const mine = { solved, n: game.guesses.length, ms: Math.min(DUEL_MS, game.ms), rows: game.pats };
-  $('gPts').textContent = points(mine) + ' punten';
-  say(solved ? 'Geraden! Wachten op je tegenstander…' : `Het woord was ${game.word.toUpperCase()}. Wachten op je tegenstander…`);
-  if (game.mode === 'bot') { game.mine = { ...mine, ...(left ? { left: true } : {}) }; startSpectate(); return; }
-  pushLive();
   const g = game;
-  await pushProgress(true, solved, left);
-  if (game === g) startSpectate(); // pas nu weet de server dat jij klaar bent
-  trySettle(); game.poll = setInterval(trySettle, 3000);
-}
-async function trySettle() {
-  if (!game || !game.done || game.settled || !game.mid) return;
-  const r = await settle({ ...game.m, status: 'live' }, true);
-  if (r) { game.settled = true; clearInterval(game.poll); }
+  g.done = true; g.live = false; clearInterval(g.timer);
+  g.ms = Math.round(performance.now() - g.start); $('quitBtn').hidden = true;
+  if (g.mode === 'solo') {
+    if (left) { try { r = await db.game('soloQuit', { id: g.sid }); } catch (err) { return say('Dat lukte niet: ' + (err.message || 'fout')); } }
+    return soloResult(r);
+  }
+  const mine = { solved, n: g.guesses.length, ms: Math.min(DUEL_MS, g.ms), rows: g.pats, ...(left ? { left: true } : {}) };
+  $('gPts').textContent = points(mine) + ' punten';
+  say(solved ? 'Geraden! Wachten op je tegenstander…' : left ? 'Opgegeven. Wachten op je tegenstander…' : r?.timeUp ? 'De tijd is op. Wachten op de uitslag…' : 'Klaar. Wachten op je tegenstander…');
+  if (g.mode === 'bot') { g.mine = mine; startSpectate(); return; }
+  if (left) await db.game('quit', { mid: g.mid }).catch(() => {});
+  // Meekijken mag pas als de server weet dat jij klaar bent (bij tijd op: na de serverklok).
+  if (r?.timeUp) setTimeout(() => game === g && startSpectate(), 4000); else startSpectate();
 }
 function endGame() {
   if (!game) return;
-  clearInterval(game.timer); clearInterval(game.poll); clearInterval(game.botTimer); game.unsub && game.unsub(); game.unsubLive && game.unsubLive();
+  clearInterval(game.timer); clearInterval(game.botTimer); game.unsub && game.unsub(); game.unsubLive && game.unsubLive();
   game = null; route(); queueNote('');
   if (!searching) { $('findBtn').disabled = false; $('cancelBtn').hidden = true; toast(''); }
 }
@@ -528,7 +504,7 @@ $('quitBtn').onclick = () => {
   if (!game || game.done) return;
   if (!game.live && game.mode !== 'solo') return;
   modal(`<h2>Opgeven?</h2><p class="sub" style="margin:0">${game.mode === 'solo' ? 'Dit telt als niet geraden.' : 'Je tegenstander speelt verder; jij krijgt punten voor je beste rij.'}</p><div class="row" style="display:flex;gap:10px"><button class="go" id="qy">Opgeven</button><button class="ghost" id="qn">Verder spelen</button></div>`);
-  $('qy').onclick = () => { closeModal(); finish(false, true); };
+  $('qy').onclick = () => { closeModal(); if (game && !game.done && !game.busy) finish(false, true); };
   $('qn').onclick = closeModal;
 };
 $('kb').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) { key(b.dataset.k); b.blur(); } });
@@ -539,64 +515,35 @@ addEventListener('keydown', e => {
   else if (/^[a-zA-Z]$/.test(e.key)) key(e.key.toLowerCase());
 });
 
-/* ---------- solo ladder ---------- */
-function soloPick() {
-  const R = me?.solo ?? START_RATING;
-  let seen = [];
-  try { seen = JSON.parse(localStorage.getItem('ld-seen') || '[]'); } catch { /* leeg */ }
-  let lo = R - 60, hi = R + 60, cand = [];
-  while (cand.length < 5 && hi - lo < 3000) {
-    cand = ANS.map((w, i) => i).filter(i => { const r = wordRating(i); return r >= lo && r <= hi && !seen.includes(ANS[i]); });
-    lo -= 40; hi += 40;
-  }
-  if (!cand.length) cand = ANS.map((w, i) => i);
-  const i = cand[Math.floor(Math.random() * cand.length)];
-  try { localStorage.setItem('ld-seen', JSON.stringify([...seen.slice(-300), ANS[i]])); } catch { /* vol */ }
-  return i;
-}
+/* ---------- solo ladder (de spelmotor kiest het woord bij je rating) ---------- */
 document.querySelectorAll('[data-bot]').forEach(b => { b.onclick = () => startBotDuel(b.dataset.bot); });
-$('soloBtn').onclick = () => {
-  if (game || !ANS.length) return;
-  const i = soloPick();
-  newGame({ mode: 'solo', word: ANS[i], rating: wordRating(i) });
-  $('clock').textContent = '0:00'; say('Raad het woord. Je tijd telt een beetje mee.'); begin();
+$('soloBtn').onclick = async () => {
+  if (game || !me) return;
+  $('soloBtn').disabled = true;
+  try {
+    const r = await db.game('soloStart');
+    newGame({ mode: 'solo', sid: r.id, rating: r.rating });
+    $('clock').textContent = '0:00'; say('Raad het woord. Je tijd telt een beetje mee.'); begin();
+  } catch (err) { toast('Solo starten lukte niet: ' + (err.message || 'fout')); }
+  finally { $('soloBtn').disabled = false; }
 };
-async function soloResult(solved) {
-  const R = me?.solo ?? START_RATING, W = game.rating;
-  const delta = soloDelta({ rating: R, wordRating: W, solved, guesses: game.guesses.length, ms: game.ms });
-  let saved = false;
-  if (db && me) {
-    try {
-      const ns = Math.max(100, R + delta);
-      await db.doc('players/' + myId).update({ solo: ns, soloGames: me.soloGames + 1, soloWins: me.soloWins + (solved ? 1 : 0), soloBest: Math.max(me.soloBest || START_RATING, ns) });
-      saved = true;
-    } catch { /* niet opgeslagen */ }
-  }
-  modal(`<h2>${solved ? `Geraden in ${game.guesses.length}` : 'Niet geraden'}</h2><div class="lbl">Het woord was <b style="color:var(--ink)">${esc(game.word.toUpperCase())}</b> · woordrating ${W} · ${(game.ms / 1000).toFixed(1)} s</div>
-  <div class="delta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${delta} solo-ELO</div>${saved ? '' : '<div class="lbl">Niet opgeslagen: je bent niet ingelogd.</div>'}
+function soloResult(r) {
+  const delta = r?.delta ?? 0;
+  modal(`<h2>${r?.solved ? `Geraden in ${r.n}` : 'Niet geraden'}</h2><div class="lbl">Het woord was <b style="color:var(--ink)">${esc((r?.word || '?').toUpperCase())}</b> · woordrating ${esc(r?.rating ?? game.rating)} · ${((r?.ms ?? game.ms) / 1000).toFixed(1)} s</div>
+  <div class="delta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${delta} solo-ELO</div>
   <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="go" id="again">Nog een</button><button class="ghost" id="okBtn">Klaar</button></div>`);
   $('okBtn').onclick = () => { closeModal(); endGame(); };
   $('again').onclick = () => { closeModal(); endGame(); setTimeout(() => $('soloBtn').click(), 50); };
 }
 
 /* ---------- sessie ---------- */
-function newPlayer(name) {
-  const now = Date.now();
-  return { name, nameL: name.toLowerCase(), elo: START_RATING, games: 0, w: 0, l: 0, d: 0, solo: START_RATING, soloGames: 0, soloWins: 0, soloBest: START_RATING, rated: [], seen: now, created: now };
-}
 function startSession(user) {
   myId = user.uid; me = null; renderMe();
-  let first = true;
+  // Profiel aanmaken of bijwerken doet de spelmotor.
+  db.game('hello').catch(err => { $('warn').hidden = false; $('warn').textContent = 'Profiel laden lukte niet: ' + err.message; });
   unsubs.push(
     db.doc('players/' + myId).onSnapshot(s => {
-      if (s.exists) {
-        me = s.data(); renderMe(); renderLB();
-        if (first) { first = false; db.doc('players/' + myId).update({ seen: Date.now() }).catch(() => {}); }
-        onMatches();
-      } else if (first) {
-        first = false;
-        db.doc('players/' + myId).set(newPlayer(user.name)).catch(err => { $('warn').hidden = false; $('warn').textContent = 'Profiel aanmaken lukte niet: ' + err.message; });
-      }
+      if (s.exists) { me = s.data(); renderMe(); renderLB(); onMatches(); }
     }, () => {}),
     db.collection('players').orderBy('elo', 'desc').limit(500).onSnapshot(s => { players = new Map(s.docs.map(d => [d.id, d.data()])); renderLB(); renderFriends(); renderMatches(); }, () => {}),
     db.collection('requests').where('to', '==', myId).onSnapshot(s => { reqIn = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriends(); }, () => {}),
@@ -611,7 +558,7 @@ function startSession(user) {
 
 async function boot() {
   try {
-    ({ VALID, ANS, wordRating } = await loadWords());
+    ({ VALID, ANS } = await loadWords());
   } catch {
     $('warn').hidden = false;
     $('warn').textContent = 'De woordenlijst kon niet geladen worden. Open het spel via een webserver (Live Server of npm start), niet als los bestand.';

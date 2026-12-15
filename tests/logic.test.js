@@ -23,16 +23,11 @@ test('ELO is symmetrisch', () => {
 
 test('enc/dec zijn elkaars inverse', () => assert.equal(dec(enc('quilt')), 'quilt'));
 
-test('regels: alleen je eigen profiel', () => {
+test('regels: spelers kunnen spel-data niet zelf schrijven', () => {
   const getDoc = () => null;
-  assert.equal(canWrite({ uid: 'a', path: 'players/a', before: null, after: { name: 'A' }, getDoc }), true);
-  assert.notEqual(canWrite({ uid: 'a', path: 'players/b', before: null, after: { name: 'B' }, getDoc }), true);
-});
-
-test('regels: voortgang alleen in je eigen duel', () => {
-  const getDoc = p => (p === 'matches/m1' ? { players: ['a', 'b'] } : null);
-  assert.equal(canWrite({ uid: 'a', path: 'matches/m1/p/a', before: null, after: {}, getDoc }), true);
-  assert.notEqual(canWrite({ uid: 'c', path: 'matches/m1/p/c', before: null, after: {}, getDoc }), true);
+  for (const path of ['players/a', 'matches/m1', 'matches/m1/p/a', 'matches/m1/live/a', 'lobby/ranked', 'solos/s1', 'secrets/m1'])
+    assert.notEqual(canWrite({ uid: 'a', path, before: null, after: { name: 'A' }, getDoc }), true, path);
+  assert.equal(canWrite({ uid: 'a', path: 'requests/r1', before: null, after: { from: 'a', to: 'b', status: 'pending' }, getDoc }), true);
 });
 
 test('query: where, orderBy, limit', () => {
@@ -65,4 +60,57 @@ test('regels: live letters pas zichtbaar als je zelf klaar bent', async () => {
   assert.equal(canRead({ uid: 'a', path: 'matches/m1/live/b', getDoc }), true);
   assert.notEqual(canRead({ uid: 'c', path: 'matches/m1/live/b', getDoc }), true);
   assert.equal(canRead({ uid: 'a', path: 'players/b', getDoc }), true);
+});
+
+test('spelmotor: duel van wachtrij tot ELO, woord blijft geheim', async () => {
+  const { createEngine } = await import('../public/js/game/engine.js');
+  const { canRead } = await import('../public/js/api/rules.js');
+  const docs = new Map();
+  let t = 1_000_000;
+  const store = { get: p => docs.get(p) ?? null, put: (p, d) => (d == null ? docs.delete(p) : docs.set(p, structuredClone(d))), entries: () => [...docs] };
+  const ANS = ['crane', 'ghost', 'plumb', 'brick', 'slate'];
+  const words = { VALID: new Set([...ANS, 'stare']), ANS, wordRating: i => 600 + i * 100 };
+  const e = createEngine({ store, words, now: () => t });
+  const A = { uid: 'a', name: 'Anna' }, B = { uid: 'b', name: 'Bert' };
+  e.call(A, 'hello'); e.call(B, 'hello');
+  assert.deepEqual(e.call(A, 'queue'), { waiting: true });
+  const { mid } = e.call(B, 'queue');
+  assert.ok(mid);
+  const m = docs.get('matches/' + mid);
+  assert.equal(m.word, undefined, 'woord staat niet in het duel');
+  assert.notEqual(canRead({ uid: 'a', path: 'secrets/' + mid, getDoc: store.get }), true);
+  const word = docs.get('secrets/' + mid).word;
+  e.call(A, 'start', { mid }); e.call(B, 'start', { mid });
+  assert.throws(() => e.call(A, 'guess', { mid, word: 'zzzzz' }), { code: 'invalid_word' });
+  t += 10_000;
+  const r = e.call(A, 'guess', { mid, word });
+  assert.equal(r.solved, true); assert.equal(r.pattern, '22222');
+  assert.equal(docs.get('matches/' + mid).status, 'live');
+  e.call(B, 'quit', { mid });
+  const done = docs.get('matches/' + mid);
+  assert.equal(done.status, 'done'); assert.equal(done.word, word);
+  assert.equal(done.delta.a, 16); assert.equal(done.delta.b, -16);
+  assert.equal(docs.get('players/a').elo, 1016);
+  assert.ok(docs.get('players/a').ptsSum > 2000);
+  assert.equal(docs.get('players/a').guessSum, 1);
+});
+
+test('spelmotor: tijd op en solo', async () => {
+  const { createEngine } = await import('../public/js/game/engine.js');
+  const docs = new Map();
+  let t = 0;
+  const store = { get: p => docs.get(p) ?? null, put: (p, d) => (d == null ? docs.delete(p) : docs.set(p, structuredClone(d))), entries: () => [...docs] };
+  const ANS = ['crane', 'ghost', 'plumb', 'brick', 'slate'];
+  const e = createEngine({ store, words: { VALID: new Set(ANS), ANS, wordRating: i => 600 + i * 100 }, now: () => t });
+  const A = { uid: 'a', name: 'Anna' }, B = { uid: 'b', name: 'Bert' };
+  e.call(A, 'hello'); e.call(B, 'hello');
+  e.call(A, 'queue'); const { mid } = e.call(B, 'queue');
+  e.call(A, 'start', { mid });
+  t += DUEL_MS + 60_000; e.tick();
+  assert.equal(docs.get('matches/' + mid).status, 'done');
+  const s = e.call(A, 'soloStart');
+  const sw = docs.get('secrets/' + s.id).word;
+  const r = e.call(A, 'soloGuess', { id: s.id, word: sw });
+  assert.equal(r.solved, true); assert.equal(r.word, sw);
+  assert.equal(docs.get('players/a').soloGames, 1);
 });

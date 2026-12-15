@@ -1,0 +1,289 @@
+/**
+ * Spelmotor: de "scheidsrechter" van Letterduel.
+ *
+ * Alles wat vals spelen mogelijk zou maken gebeurt hier en niet in de browser
+ * van de speler: het woord kiezen en geheim houden, gokken controleren, de tijd
+ * meten, punten en ELO berekenen, matchmaking. Op de server draait deze code
+ * in Node (server/server.js); in de lokale testmodus draait dezelfde code in de
+ * browser (js/api/local.js), zodat beide precies hetzelfde werken.
+ *
+ * De motor praat met een simpele opslag:
+ *   store.get(path) -> data|null      store.put(path, data|null)
+ *   store.entries() -> [[path, data], ...]
+ *
+ * Paden die alleen de motor schrijft (spelers kunnen ze niet wijzigen):
+ *   players/{uid}                 rating en statistieken
+ *   lobby/ranked                  wie wacht op een ranked tegenstander
+ *   matches/{id}                  duel (het woord staat er pas in als het duel klaar is)
+ *   matches/{id}/p/{uid}          voortgang: kleurpatronen, aantal, klaar, tijd
+ *   matches/{id}/live/{uid}       gokwoorden + wat je typt (voor meekijken)
+ *   solos/{id}                    solo-potje
+ *   secrets/{id}                  het geheime woord (nooit leesbaar voor spelers)
+ */
+import { DUEL_MS, START_RATING, evalGuess, points, eloDelta, soloDelta } from './logic.js';
+import { newId, parentOf } from '../api/query.js';
+
+export const QUEUE_MS = 60000;        // hoe lang een plek in de wachtrij geldig is zonder vernieuwen
+export const START_GRACE_MS = 45000;  // binnen deze tijd moet je aan een duel beginnen
+export const LATE_MS = 3000;          // speling op de duur (netwerkvertraging)
+export const SOLO_MAX_MS = 30 * 60000; // een verlaten solo-potje telt na 30 min als niet geraden
+export const INVITE_MS = 600000;      // uitdagingen vervallen na 10 min
+
+export class GameError extends Error {
+  constructor(code, msg) { super(msg || code); this.code = code; }
+}
+const fail = (code, msg) => { throw new GameError(code, msg); };
+
+export function newPlayer(name, now) {
+  return { name, nameL: name.toLowerCase(), elo: START_RATING, games: 0, w: 0, l: 0, d: 0, solo: START_RATING, soloGames: 0, soloWins: 0, soloBest: START_RATING, seen: now, created: now };
+}
+
+/**
+ * @param {{store, words:{VALID:Set<string>, ANS:string[], wordRating:(i:number)=>number}, now?:()=>number}} o
+ */
+export function createEngine({ store, words, now = Date.now }) {
+  const { VALID, ANS, wordRating } = words;
+  const get = p => store.get(p);
+  const put = (p, d) => store.put(p, d);
+  const duelWord = () => ANS[Math.floor(Math.random() * Math.floor(ANS.length * 0.6))];
+
+  function player(uid) { return get('players/' + uid) || fail('no_player', 'speler bestaat niet'); }
+  function liveMatch(uid, mid) {
+    if (typeof mid !== 'string' || !/^[A-Za-z0-9_-]+$/.test(mid)) fail('bad_args');
+    const m = get('matches/' + mid);
+    if (!m || !m.players.includes(uid)) fail('not_found', 'duel niet gevonden');
+    if (m.status !== 'live') fail('not_live', 'dit duel loopt niet');
+    return m;
+  }
+  function newMatch(fields) {
+    const id = newId(), t = now();
+    put('secrets/' + id, { word: duelWord() });
+    put('matches/' + id, { createdAt: t, ...fields });
+    return id;
+  }
+  const pPath = (mid, uid) => `matches/${mid}/p/${uid}`;
+  const livePath = (mid, uid) => `matches/${mid}/live/${uid}`;
+
+  /* ---------- duel afrekenen ---------- */
+  function settle(mid) {
+    const m = get('matches/' + mid);
+    if (!m || m.status !== 'live') return;
+    const ps = m.players.map(u => get(pPath(mid, u)));
+    if (!ps.every(p => p?.done)) return;
+    const res = {}, delta = {};
+    m.players.forEach((u, i) => { res[u] = points(ps[i]); });
+    if (m.mode === 'ranked') {
+      const [a, b] = m.players;
+      const sa = res[a] > res[b] ? 1 : res[a] < res[b] ? 0 : 0.5;
+      for (const [u, o, s] of [[a, b, sa], [b, a, 1 - sa]]) {
+        const pl = get('players/' + u);
+        if (!pl) continue;
+        delta[u] = eloDelta(m.elo?.[u] ?? pl.elo, m.elo?.[o] ?? START_RATING, s);
+        const pu = ps[m.players.indexOf(u)];
+        put('players/' + u, {
+          ...pl, elo: pl.elo + delta[u], games: pl.games + 1, w: pl.w + (s === 1), l: pl.l + (s === 0), d: pl.d + (s === 0.5),
+          // voor gemiddelden: totaal punten, en pogingen van geraden duels
+          ptsSum: (pl.ptsSum || 0) + res[u], solvedN: (pl.solvedN || 0) + (pu.solved ? 1 : 0), guessSum: (pl.guessSum || 0) + (pu.solved ? pu.n : 0),
+        });
+      }
+    }
+    const word = get('secrets/' + mid)?.word;
+    put('matches/' + mid, { ...m, status: 'done', res, ...(m.mode === 'ranked' ? { delta } : {}), word, doneAt: now() });
+    put('secrets/' + mid, null);
+  }
+
+  function markDone(mid, uid, extra) {
+    const p = get(pPath(mid, uid)) || { rows: [], n: 0 };
+    if (p.done) return;
+    put(pPath(mid, uid), { ...p, done: true, solved: false, ms: DUEL_MS, ...extra });
+    const lv = get(livePath(mid, uid));
+    if (lv?.cur) put(livePath(mid, uid), { ...lv, cur: '' });
+    settle(mid);
+  }
+
+  /* ---------- solo afrekenen ---------- */
+  function finishSolo(id, s, solved) {
+    const t = now(), ms = Math.max(0, Math.min(t - s.start, SOLO_MAX_MS));
+    const pl = get('players/' + s.uid);
+    const R = pl?.solo ?? START_RATING;
+    const delta = soloDelta({ rating: R, wordRating: s.rating, solved, guesses: s.n, ms });
+    if (pl) {
+      const ns = Math.max(100, R + delta);
+      put('players/' + s.uid, { ...pl, solo: ns, soloGames: pl.soloGames + 1, soloWins: pl.soloWins + (solved ? 1 : 0), soloBest: Math.max(pl.soloBest || START_RATING, ns) });
+    }
+    const word = get('secrets/' + id)?.word;
+    const done = { ...s, status: 'done', done: true, solved, ms, delta, word };
+    put('solos/' + id, done);
+    put('secrets/' + id, null);
+    return done;
+  }
+
+  /* ---------- acties die een speler kan doen ---------- */
+  const actions = {
+    /** Na inloggen: profiel aanmaken als het nog niet bestaat. */
+    hello({ uid, name }) {
+      const t = now(), pl = get('players/' + uid);
+      if (!pl) put('players/' + uid, newPlayer(name, t));
+      else put('players/' + uid, { ...pl, seen: t });
+      return { ok: true };
+    },
+
+    /** Ranked: in de wachtrij of meteen gekoppeld. */
+    queue({ uid }) {
+      const me = player(uid), t = now();
+      const w = get('lobby/ranked')?.waiting;
+      if (w && w.uid !== uid && t - w.at < QUEUE_MS && get('players/' + w.uid)) {
+        const mid = newMatch({ players: [w.uid, uid], mode: 'ranked', status: 'live', by: uid, liveAt: t, elo: { [w.uid]: get('players/' + w.uid).elo, [uid]: me.elo } });
+        put('lobby/ranked', { waiting: null });
+        return { mid };
+      }
+      put('lobby/ranked', { waiting: { uid, elo: me.elo, at: t } });
+      return { waiting: true };
+    },
+    heartbeat({ uid }) {
+      const w = get('lobby/ranked')?.waiting;
+      if (w?.uid !== uid) return { waiting: false };
+      put('lobby/ranked', { waiting: { ...w, at: now() } });
+      return { waiting: true };
+    },
+    unqueue({ uid }) {
+      if (get('lobby/ranked')?.waiting?.uid === uid) put('lobby/ranked', { waiting: null });
+      return { ok: true };
+    },
+
+    /** Privé duel: uitdagen, aannemen, weigeren, annuleren. */
+    challenge({ uid, to }) {
+      if (typeof to !== 'string' || to === uid) fail('bad_args');
+      const me = player(uid), them = player(to);
+      return { mid: newMatch({ players: [uid, to], mode: 'private', status: 'invite', by: uid, elo: { [uid]: me.elo, [to]: them.elo } }) };
+    },
+    respond({ uid, mid, answer }) {
+      const m = get('matches/' + mid);
+      if (!m || !m.players.includes(uid)) fail('not_found');
+      if (m.status !== 'invite') fail('not_invite', 'deze uitdaging is niet meer open');
+      if (answer === 'accept' && m.by !== uid) put('matches/' + mid, { ...m, status: 'live', liveAt: now() });
+      else if (answer === 'decline' && m.by !== uid) put('matches/' + mid, { ...m, status: 'declined' });
+      else if (answer === 'cancel' && m.by === uid) put('matches/' + mid, { ...m, status: 'cancelled' });
+      else fail('bad_args');
+      return { ok: true };
+    },
+
+    /** Na het aftellen: jouw klok begint te lopen. */
+    start({ uid, mid }) {
+      const m = liveMatch(uid, mid), t = now();
+      const p = get(pPath(mid, uid));
+      if (p) return { started: !p.done };
+      if (t - m.liveAt > START_GRACE_MS) { markDone(mid, uid, { left: true }); return { started: false }; }
+      put(pPath(mid, uid), { rows: [], n: 0, done: false, solved: false, start: t });
+      put(livePath(mid, uid), { guesses: [], cur: '' });
+      return { started: true };
+    },
+
+    /** Een gok in een duel. Het antwoord geeft alleen het kleurpatroon terug. */
+    guess({ uid, mid, word }) {
+      liveMatch(uid, mid);
+      const p = get(pPath(mid, uid));
+      if (!p) fail('not_started', 'eerst starten');
+      if (p.done) fail('done', 'je bent al klaar');
+      if (typeof word !== 'string' || !/^[a-z]{5}$/.test(word) || !VALID.has(word)) fail('invalid_word', 'geen geldig woord');
+      const t = now(), el = t - p.start;
+      if (el > DUEL_MS + LATE_MS) { markDone(mid, uid); return { done: true, timeUp: true }; }
+      const pattern = evalGuess(word, get('secrets/' + mid).word);
+      const solved = pattern === '22222', n = p.n + 1, done = solved || n === 6;
+      // p (kleuren) is voor iedereen zichtbaar; de woorden zelf staan in live (afgeschermd)
+      put(pPath(mid, uid), { ...p, rows: [...p.rows, pattern], n, done, solved, ms: Math.min(DUEL_MS, el) });
+      put(livePath(mid, uid), { guesses: [...(get(livePath(mid, uid))?.guesses || []), word], cur: '' });
+      if (done) settle(mid);
+      return { pattern, n, done, solved };
+    },
+    /** Wat je nu typt (alleen zichtbaar voor een tegenstander die al klaar is). */
+    typing({ uid, mid, cur }) {
+      liveMatch(uid, mid);
+      if (typeof cur !== 'string' || !/^[a-z]{0,5}$/.test(cur)) fail('bad_args');
+      const p = get(pPath(mid, uid));
+      if (!p || p.done) return { ok: false };
+      const lv = get(livePath(mid, uid)) || { guesses: [] };
+      if (lv.cur !== cur) put(livePath(mid, uid), { ...lv, cur });
+      return { ok: true };
+    },
+    quit({ uid, mid }) {
+      const m = get('matches/' + mid);
+      if (!m || !m.players.includes(uid)) fail('not_found');
+      if (m.status === 'live') markDone(mid, uid, { left: true });
+      return { ok: true };
+    },
+
+    /** Solo: de motor kiest een woord dat past bij je solo-rating. */
+    soloStart({ uid }) {
+      const pl = player(uid), R = pl.solo ?? START_RATING, t = now();
+      for (const [path, s] of store.entries()) {
+        if (parentOf(path) === 'solos' && s.uid === uid && s.status === 'live') finishSolo(path.split('/')[1], s, false);
+      }
+      const seenDoc = get('secrets/seen_' + uid) || { words: [] };
+      let lo = R - 60, hi = R + 60, cand = [];
+      while (cand.length < 5 && hi - lo < 3000) {
+        cand = ANS.map((w, i) => i).filter(i => { const r = wordRating(i); return r >= lo && r <= hi && !seenDoc.words.includes(ANS[i]); });
+        lo -= 40; hi += 40;
+      }
+      if (!cand.length) cand = ANS.map((w, i) => i);
+      const i = cand[Math.floor(Math.random() * cand.length)], id = newId();
+      put('secrets/seen_' + uid, { words: [...seenDoc.words.slice(-300), ANS[i]] });
+      put('secrets/' + id, { word: ANS[i] });
+      put('solos/' + id, { uid, rating: wordRating(i), status: 'live', rows: [], n: 0, start: t, createdAt: t });
+      return { id, rating: wordRating(i) };
+    },
+    soloGuess({ uid, id, word }) {
+      const s = get('solos/' + id);
+      if (!s || s.uid !== uid) fail('not_found');
+      if (s.status !== 'live') fail('done', 'dit potje is al klaar');
+      if (typeof word !== 'string' || !/^[a-z]{5}$/.test(word) || !VALID.has(word)) fail('invalid_word', 'geen geldig woord');
+      const pattern = evalGuess(word, get('secrets/' + id).word);
+      const solved = pattern === '22222', next = { ...s, rows: [...s.rows, pattern], n: s.n + 1 };
+      if (solved || next.n === 6) return { pattern, ...finishSolo(id, next, solved) };
+      put('solos/' + id, next);
+      return { pattern, n: next.n, done: false };
+    },
+    soloQuit({ uid, id }) {
+      const s = get('solos/' + id);
+      if (!s || s.uid !== uid) fail('not_found');
+      if (s.status !== 'live') return s;
+      return finishSolo(id, s, false);
+    },
+  };
+
+  /** Klok: duels waarvan de tijd om is afsluiten. Roep dit regelmatig aan. */
+  function tick() {
+    const t = now();
+    for (const [path, m] of store.entries()) {
+      const s = path.split('/');
+      if (s.length !== 2) continue;
+      if (s[0] === 'matches' && m.status === 'live') {
+        for (const u of m.players) {
+          const p = get(pPath(s[1], u));
+          if (p?.done) continue;
+          if (!p && t - m.liveAt > START_GRACE_MS) markDone(s[1], u, { left: true });
+          else if (p && t - p.start > DUEL_MS + LATE_MS) markDone(s[1], u);
+        }
+      } else if (s[0] === 'matches' && m.status === 'invite' && t - m.createdAt > INVITE_MS) {
+        put(path, { ...m, status: 'expired' });
+      } else if (s[0] === 'solos' && m.status === 'live' && t - m.start > SOLO_MAX_MS) {
+        finishSolo(s[1], m, false);
+      }
+    }
+  }
+
+  return {
+    /** Voer een actie uit namens speler `user` ({uid, name}). */
+    call(user, action, args = {}) {
+      if (!user?.uid) fail('unauthenticated', 'niet ingelogd');
+      const fn = Object.hasOwn(actions, action) ? actions[action] : null;
+      if (!fn) fail('bad_action', 'onbekende actie');
+      if (args === null || typeof args !== 'object') fail('bad_args');
+      return fn({ ...args, uid: user.uid, name: user.name });
+    },
+    tick,
+  };
+}
+
+/** Kan dit pad alleen door de spelmotor geschreven worden? */
+export const engineOnly = path => /^(players|lobby|matches|solos|secrets)(\/|$)/.test(path);

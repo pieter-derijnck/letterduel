@@ -10,7 +10,11 @@
 export async function loadWords(url = new URL('../../data/words.json', import.meta.url)) {
   const res = await fetch(url);
   if (!res.ok) throw new Error('Woordenlijst niet gevonden');
-  const wd = await res.json();
+  return parseWords(await res.json());
+}
+
+/** Zet de inhoud van words.json om naar bruikbare lijsten (ook gebruikt door de server). */
+export function parseWords(wd) {
   const VALID = new Set(), ANS = [];
   for (let i = 0; i < wd.guesses.length; i += 5) VALID.add(wd.guesses.slice(i, i + 5));
   for (let i = 0; i < wd.answers.length; i += 5) { const w = wd.answers.slice(i, i + 5); ANS.push(w); VALID.add(w); }

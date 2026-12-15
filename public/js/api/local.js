@@ -9,11 +9,13 @@
  */
 import { runQuery, newId } from './query.js';
 import { canWrite, canRead } from './rules.js';
+import { createEngine } from '../game/engine.js';
+import { loadWords } from '../game/words.js';
 
 const PREFIX = 'ld:doc:';
 const SESSION_KEY = 'ld:local-user';
 const listeners = new Set();
-let uid = null;
+let uid = null, userName = null;
 
 const read = path => { const v = localStorage.getItem(PREFIX + path); return v == null ? null : JSON.parse(v); };
 const notify = path => listeners.forEach(fn => fn(path));
@@ -53,21 +55,34 @@ export const driver = {
   async delete(path) { write(path, null); },
   async add(col, data) { const id = newId(); write(col + '/' + id, data); return id; },
   async query(q) { return runQuery(entries(), q).filter(r => canRead({ uid, path: q.collection + '/' + r.id, getDoc: read }) === true); },
-  async acquire(path, ttlMs) {
-    return critical('lease:' + path, () => {
-      const k = 'ld:lease:' + path, now = Date.now();
-      const l = JSON.parse(localStorage.getItem(k) || 'null');
-      if (l && l.holder !== uid && l.until > now) return false;
-      localStorage.setItem(k, JSON.stringify({ holder: uid, until: now + ttlMs }));
-      return true;
+  /** De spelmotor draait hier in de browser; in de echte versie op de server. */
+  async game(action, args) {
+    const engine = await getEngine();
+    return critical('engine', () => {
+      try { return structuredClone(engine.call(uid && { uid, name: userName }, action, args)); }
+      catch (e) { throw Object.assign(new Error(e.message), { code: e.code || 'error' }); }
     });
-  },
-  async release(path) {
-    const k = 'ld:lease:' + path, l = JSON.parse(localStorage.getItem(k) || 'null');
-    if (l && l.holder === uid) localStorage.removeItem(k);
   },
   subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 };
+
+/* Spelmotor met directe toegang tot localStorage (zonder schrijfregels: de motor is de scheidsrechter). */
+let enginePromise = null;
+function getEngine() {
+  return enginePromise ??= loadWords().then(words => {
+    const engine = createEngine({
+      words,
+      store: {
+        get: read,
+        put: (p, d) => { if (d == null) localStorage.removeItem(PREFIX + p); else localStorage.setItem(PREFIX + p, JSON.stringify(d)); notify(p); },
+        entries: () => [...entries()],
+      },
+    });
+    // De klok van de motor (tijdslimiet, verlopen uitdagingen): elk tabblad tikt mee.
+    setInterval(() => critical('engine', () => engine.tick()), 1000);
+    return engine;
+  });
+}
 
 const idForName = name => 'local_' + name.toLowerCase();
 
@@ -76,13 +91,13 @@ export const auth = {
   needsPassword: false,
   async current() {
     const s = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
-    uid = s?.uid || null;
+    uid = s?.uid || null; userName = s?.name || null;
     return s;
   },
   async login({ name }) {
     const user = { uid: idForName(name), name };
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(user));
-    uid = user.uid;
+    uid = user.uid; userName = user.name;
     return user;
   },
   register(args) { return this.login(args); },

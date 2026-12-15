@@ -30,6 +30,8 @@ import { fileURLToPath } from 'node:url';
 import { createStore } from './store.js';
 import { runQuery, isDocPath, isCollectionPath, newId } from '../public/js/api/query.js';
 import { canWrite, canRead } from '../public/js/api/rules.js';
+import { createEngine, GameError } from '../public/js/game/engine.js';
+import { parseWords } from '../public/js/game/words.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
@@ -42,8 +44,18 @@ const MAX_BODY = 100 * 1024;
 const store = createStore(DATA_FILE);
 await store.ready;                 // data inladen (bestand of Supabase) vóór we verzoeken aannemen
 store.pruneSessions(SESSION_MAX_AGE);
-const leases = new Map();          // pad -> {holder, until}
 const streams = new Set();         // open SSE-verbindingen
+
+/* ---------- spelmotor: de server is scheidsrechter ---------- */
+const words = parseWords(JSON.parse(fs.readFileSync(path.join(PUBLIC, 'data', 'words.json'), 'utf8')));
+const changed = new Set();
+const engine = createEngine({
+  words,
+  // alle schrijfacties gaan via store.putDoc, dus ze worden ook bewaard (bestand of Supabase)
+  store: { get: store.getDoc, put: (p, d) => { store.putDoc(p, d); changed.add(p); }, entries: store.entries },
+});
+function flushChanges() { for (const p of changed) broadcast(p); changed.clear(); }
+setInterval(() => { try { engine.tick(); } catch (e) { console.error(e); } flushChanges(); }, 1000);
 
 /* ---------- hulpjes ---------- */
 class HttpError extends Error {
@@ -213,14 +225,14 @@ const routes = {
       .filter(r => canRead({ uid: user.uid, path: q.collection + '/' + r.id, getDoc: store.getDoc }) === true);
     return { rows: rows.slice(0, limit) };
   },
-  'POST /api/lease': async ({ req, user }) => {
-    const { op, path: p, ttlMs } = await readBody(req);
-    if (!isDocPath(p)) throw new HttpError(400, 'bad_path');
-    const now = Date.now(), l = leases.get(p);
-    if (op === 'release') { if (l?.holder === user.uid) leases.delete(p); return { ok: true }; }
-    if (l && l.holder !== user.uid && l.until > now) return { acquired: false };
-    leases.set(p, { holder: user.uid, until: now + Math.min(Number(ttlMs) || 5000, 30000) });
-    return { acquired: true };
+  'POST /api/game': async ({ req, user }) => {
+    const { action, args } = await readBody(req);
+    try { return engine.call(user, action, args || {}); }
+    catch (e) {
+      if (e instanceof GameError) throw new HttpError(e.code === 'not_found' ? 404 : 400, e.code, e.message);
+      throw e;
+    }
+    finally { flushChanges(); }
   },
 };
 const PUBLIC_ROUTES = new Set(['GET /api/health', 'GET /api/config', 'POST /api/auth/register', 'POST /api/auth/login', 'POST /api/auth/google']);
