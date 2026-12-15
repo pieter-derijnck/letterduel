@@ -116,8 +116,11 @@ Een andere database gebruiken (SQLite, Postgres, Firebase…)? Vervang `server/s
 
 ## Woordenlijsten en licentie
 
-- Geldige woorden: ENABLE-woordenlijst (publiek domein).
-- Moeilijkheid van oplossingen: gebaseerd op [FrequencyWords](https://github.com/hermitdave/FrequencyWords) van Hermit Dave (CC BY-SA 4.0).
-- De volgorde van de oplossingen in `words.json` bepaalt de woordrating (600–2000) in de solo ladder; genereer opnieuw met `tools/build_words.py`.
+Er zijn twee pools in `public/data/words.json`:
+
+- **`answers`** (2.107 woorden): de oplossingen, gangbare woorden die het te raden woord kunnen zijn. Gekozen uit ENABLE en gesorteerd van makkelijk naar moeilijk op basis van [FrequencyWords](https://github.com/hermitdave/FrequencyWords) van Hermit Dave (CC BY-SA 4.0). Die volgorde bepaalt de woordrating (600–2000) in de solo ladder.
+- **`guesses`** (23.590 woorden): alle bestaande Engelse woorden van 5 letters die je mag gokken, ook zeldzame zoals "abeng". Dit is ENABLE (publiek domein) plus alle Engelse woorden en vormen uit [Wiktionary](https://en.wiktionary.org/), via [kaikki.org](https://kaikki.org/) (CC BY-SA 4.0).
+
+Opnieuw genereren: `tools/extract_wiktionary.py` haalt de Wiktionary-woorden op, `tools/build_words.py` maakt er `words.json` van.
 
 Letterduel is een eigen spel en niet verbonden met andere woordspellen.

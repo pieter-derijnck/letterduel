@@ -62,7 +62,8 @@ tr.me td{color:var(--near);font-weight:700}
 #board .r{display:flex;gap:7px}
 #board .t{width:clamp(40px,min(12vw,7vh),62px);aspect-ratio:1;display:grid;place-items:center;border-radius:9px;border:2px solid var(--line);background:var(--tile);font:clamp(24px,6vw,32px) "Archivo Black";text-transform:uppercase}
 #board .t.f{border-color:var(--mute)}
-#board .t.c2,#board .t.c1,#board .t.c0{border-color:transparent}
+#board .t.c2,#board .t.c1,#board .t.c0{border-color:transparent;color:#fff}
+#board .t.c2{background:var(--ok)}#board .t.c1{background:var(--near);color:#22102a}#board .t.c0{background:var(--miss)}
 #board .t.pop{animation:pop .25s}
 @keyframes pop{50%{transform:scale(1.1)}}
 .shake{animation:shk .35s}
@@ -80,6 +81,7 @@ tr.me td{color:var(--near);font-weight:700}
 .mini div{display:flex;gap:4px}
 .mini span{width:22px;height:22px;border-radius:4px;background:var(--tile);border:1px solid var(--line)}
 .mini span.c2,.mini span.c1,.mini span.c0{border-color:transparent}
+.mini span.c2{background:var(--ok)}.mini span.c1{background:var(--near)}.mini span.c0{background:var(--miss)}
 .pts{font:28px/1 "Archivo Black"}
 .lbl{font-size:13px;color:var(--mute)}
 #overlay{position:fixed;inset:0;background:rgba(15,5,18,.78);display:grid;place-items:center;padding:16px;z-index:9}

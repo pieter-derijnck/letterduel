@@ -1,8 +1,11 @@
 # Maakt public/data/words.json opnieuw aan.
-# Gebruik: python tools/build_words.py <map met enable1.txt en freq.txt> public/data/words.json
-#   enable1.txt : ENABLE-woordenlijst (publiek domein)
-#   freq.txt    : en_50k.txt uit https://github.com/hermitdave/FrequencyWords (CC BY-SA 4.0)
-# Let op: de volgorde van "ans" bepaalt de woordrating in de solo ladder.
+# Gebruik: python tools/build_words.py <map> public/data/words.json
+# In <map> staan:
+#   enable1.txt     : ENABLE-woordenlijst (publiek domein)
+#   freq.txt        : en_50k.txt uit https://github.com/hermitdave/FrequencyWords (CC BY-SA 4.0)
+#   wiktionary5.txt : (optioneel) uitvoer van tools/extract_wiktionary.py
+# Uitvoer: {"answers": oplossingen (makkelijk -> moeilijk), "guesses": alle toegestane gokwoorden}
+# Let op: de volgorde van "answers" bepaalt de woordrating in de solo ladder.
 import sys,math,json
 d=sys.argv[1]
 en=set(w.strip() for w in open(d+'/enable1.txt'))
@@ -29,4 +32,8 @@ def score(w,r):
 pool.sort(key=lambda x:score(*x))
 ans=[w for w,_ in pool]
 print(len(five),len(ans),ans[:30],ans[len(ans)//2:len(ans)//2+20],ans[-30:],file=sys.stderr)
-json.dump({'valid':''.join(five),'ans':''.join(ans)},open(sys.argv[2],'w'))
+import os
+extra=os.path.join(d,'wiktionary5.txt')
+guess=set(five)|set(ans)
+if os.path.exists(extra): guess|=set(w for w in open(extra).read().split() if len(w)==5 and w.isalpha() and w.isascii() and w.islower())
+json.dump({'answers':''.join(ans),'guesses':''.join(sorted(guess))},open(sys.argv[2],'w'),separators=(',',':'))
