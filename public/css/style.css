@@ -107,3 +107,9 @@ footer a{color:var(--mute)}
 .mini.spec span{width:34px;height:34px;display:grid;place-items:center;font:15px/1 "Archivo Black",sans-serif;text-transform:uppercase;color:#fff}
 .mini.spec span.c1{color:#22102a}
 .mini.spec span.f{border-color:var(--mute)}
+
+/* Klok + je eigen eindtijd eronder */
+.clockBox{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
+#clockLbl:empty{display:none}
+/* Opgeven-knop onzichtbaar maar met behoud van plek, zodat de klok in het midden blijft */
+#quitBtn[hidden]{display:inline-block!important;visibility:hidden}

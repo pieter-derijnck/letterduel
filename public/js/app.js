@@ -309,7 +309,7 @@ function newGame(o) {
   buildBoard(); show('game'); say('');
   $('gPts').textContent = ''; $('side').hidden = game.mode === 'solo';
   $('gMode').textContent = game.mode === 'solo' ? `Solo · woordrating ${game.rating}` : game.mode === 'ranked' ? 'Ranked duel' : game.mode === 'bot' ? `Botduel · ${BOT_LEVELS[game.level].label}` : 'Privé duel';
-  $('quitBtn').hidden = false; $('clock').classList.remove('low');
+  $('quitBtn').hidden = false; $('clock').classList.remove('low'); $('clockLbl').textContent = '';
 }
 function startDuel(m) {
   if (game) return;
@@ -418,14 +418,16 @@ function pushLive() {
   }, 250);
 }
 
+const fmtTime = ms => { const s = ms / 1000; return Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0'); };
 function begin() {
   game.start = performance.now(); game.live = true;
   game.timer = setInterval(() => {
     const el = performance.now() - game.start;
     if (game.mode === 'solo') { $('clock').textContent = fmt(el); return; }
+    // De klok blijft lopen tot het duel om is, ook als jij al klaar bent (dan kijk je mee).
     const left = DUEL_MS - el;
     $('clock').textContent = fmt(left); $('clock').classList.toggle('low', left < 30000);
-    if (left <= 0) finish(false, false, { timeUp: true });
+    if (left <= 0) { if (!game.done) finish(false, false, { timeUp: true }); else clearInterval(game.timer); }
   }, 250);
 }
 function key(k) {
@@ -480,14 +482,17 @@ function duelLost(err) {
 async function finish(solved, left, r) {
   if (game.done) return;
   const g = game;
-  g.done = true; g.live = false; clearInterval(g.timer);
+  g.done = true; g.live = false;
   g.ms = Math.round(performance.now() - g.start); $('quitBtn').hidden = true;
   if (g.mode === 'solo') {
+    clearInterval(g.timer);
     if (left) { try { r = await db.game('soloQuit', { id: g.sid }); } catch (err) { return say('Dat lukte niet: ' + (err.message || 'fout')); } }
     return soloResult(r);
   }
   const mine = { solved, n: g.guesses.length, ms: Math.min(DUEL_MS, g.ms), rows: g.pats, ...(left ? { left: true } : {}) };
   $('gPts').textContent = points(mine) + ' punten';
+  // Je eigen eindtijd blijft staan; de grote klok toont hoe lang het duel nog loopt.
+  $('clockLbl').textContent = r?.timeUp ? 'Tijd is op' : (solved ? 'Jij: geraden in ' : left ? 'Jij: opgegeven na ' : 'Jij: klaar na ') + fmtTime(Math.min(DUEL_MS, g.ms)) + ' · duel loopt nog';
   say(solved ? 'Geraden! Wachten op je tegenstander…' : left ? 'Opgegeven. Wachten op je tegenstander…' : r?.timeUp ? 'De tijd is op. Wachten op de uitslag…' : 'Klaar. Wachten op je tegenstander…');
   if (g.mode === 'bot') { g.mine = mine; startSpectate(); return; }
   if (left) await db.game('quit', { mid: g.mid }).catch(() => {});
