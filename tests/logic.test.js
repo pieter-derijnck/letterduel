@@ -114,3 +114,13 @@ test('spelmotor: tijd op en solo', async () => {
   assert.equal(r.solved, true); assert.equal(r.word, sw);
   assert.equal(docs.get('players/a').soloGames, 1);
 });
+
+test('solo-ELO: minstens +8 bij raden, hooguit -25 bij falen, snelheid telt', async () => {
+  const { soloDelta } = await import('../public/js/game/logic.js');
+  const d = (o) => soloDelta({ rating: 1200, wordRating: 1200, solved: true, guesses: 3, ms: 24000, ...o });
+  assert.ok(d({ guesses: 6, ms: 30 * 60000, wordRating: 600 }) === 8);
+  assert.ok(soloDelta({ rating: 1200, wordRating: 400, solved: false, guesses: 6, ms: 30 * 60000 }) === -25);
+  assert.ok(d({}) > d({ ms: 300000 }));
+  assert.ok(d({ guesses: 2 }) > d({ guesses: 5 }));
+  assert.ok(d({}) >= 15);
+});
