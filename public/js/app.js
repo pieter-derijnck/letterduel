@@ -41,7 +41,9 @@ function askLogin(err = '') {
       <button class="go" style="flex:1" data-act="login">${pw ? 'Inloggen' : 'Spelen'}</button>
       ${pw ? '<button class="ghost" style="flex:1" data-act="register">Account maken</button>' : ''}
     </div>
-  </form>`);
+  </form>
+  <div id="gWrap" hidden><div class="lbl" style="text-align:center;margin:12px 0 8px">of</div><div id="gBtn" style="display:flex;justify-content:center"></div></div>`);
+  if (auth.googleClientId) showGoogleButton();
   let act = 'login';
   $('lf').querySelectorAll('[data-act]').forEach(b => b.onclick = () => { act = b.dataset.act; });
   $('lf').onsubmit = async e => {
@@ -60,8 +62,56 @@ function askLogin(err = '') {
     }
   };
 }
+/* ---------- inloggen met Google ---------- */
+let gisReady = null;
+function loadGis() {
+  return gisReady ??= new Promise((ok, fail) => {
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = ok; s.onerror = () => { gisReady = null; fail(new Error('Google niet bereikbaar')); };
+    document.head.appendChild(s);
+  });
+}
+async function showGoogleButton() {
+  const cid = await auth.googleClientId();
+  if (!cid || !$('gBtn')) return;
+  try { await loadGis(); } catch { return; }
+  if (!$('gBtn')) return;
+  google.accounts.id.initialize({ client_id: cid, callback: onGoogle, ux_mode: 'popup' });
+  google.accounts.id.renderButton($('gBtn'), { theme: 'filled_black', size: 'large', text: 'continue_with', shape: 'pill' });
+  $('gWrap').hidden = false;
+}
+async function onGoogle({ credential }) {
+  try {
+    const r = await auth.loginGoogle({ credential });
+    if (r.needName) return askGoogleName(credential, r.suggestion);
+    closeModal(); startSession(r);
+  } catch (err) { if ($('lErr')) $('lErr').textContent = 'Inloggen met Google lukte niet: ' + (err.message || 'fout'); }
+}
+function askGoogleName(credential, suggestion, err = '') {
+  modal(`<h2>Kies je spelersnaam</h2>
+  <p class="sub" style="margin:0">Je bent ingelogd met Google. Deze naam zien anderen op de ranglijst; je e-mailadres niet.</p>
+  <form id="gf">
+    <input id="gName" maxlength="16" placeholder="Spelersnaam" value="${esc(suggestion || '')}">
+    <div id="gErr" class="lbl" style="color:var(--acc);margin:6px 0">${esc(err)}</div>
+    <button class="go" style="width:100%">Spelen</button>
+  </form>`);
+  $('gf').onsubmit = async e => {
+    e.preventDefault();
+    const name = $('gName').value.trim();
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) { $('gErr').textContent = 'Gebruik 3 tot 16 letters, cijfers of _.'; return; }
+    try {
+      const user = await auth.loginGoogle({ credential, name });
+      closeModal(); startSession(user);
+    } catch (err) {
+      if (err.code === 'bad_google') return askLogin('Google-login verlopen, probeer opnieuw.');
+      $('gErr').textContent = err.code === 'name_taken' ? 'Die naam is al bezet.' : 'Dat lukte niet: ' + (err.message || 'fout');
+    }
+  };
+}
 async function logout() {
   if (game) return;
+  globalThis.google?.accounts?.id?.disableAutoSelect();
   unsubs.forEach(u => u()); unsubs = [];
   await auth.logout();
   myId = me = null; players = new Map(); matches = []; reqIn = []; reqOut = [];

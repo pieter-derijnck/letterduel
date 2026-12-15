@@ -92,6 +92,7 @@ Instellingen via omgevingsvariabelen:
 | `CORS_ORIGIN` | `*`                     | toegestane origin als de front-end elders draait |
 | `SUPABASE_URL` | (leeg)                 | zet je dit en `SUPABASE_KEY`, dan komt de data in Supabase i.p.v. `DATA_FILE` |
 | `SUPABASE_KEY` | (leeg)                 | de **secret** key (of oude `service_role` key) van je Supabase-project. Geheim houden! |
+| `GOOGLE_CLIENT_ID` | (leeg)               | client-ID voor "Inloggen met Google"; leeg = knop verborgen |
 | `SUPABASE_TABLE` | `letterduel_kv`      | tabelnaam in Supabase                       |
 
 ## Online zetten
@@ -119,6 +120,17 @@ docker run -p 3000:3000 -v letterduel-data:/app/server/data letterduel
 **Optie C: front-end en API apart.** Host `public/` op een statische host (Netlify, GitHub Pages, gewone webhosting) en de server ergens anders. Zet dan in `public/js/config.js` `API_BASE` op het adres van de server en `BACKEND` op `'server'`, en zet `CORS_ORIGIN` op de server op het domein van je site.
 
 Alleen `public/` uploaden naar gewone webhosting zonder Node werkt ook, maar dan blijft het spel in lokale testmodus (iedere bezoeker speelt alleen in zijn eigen browser).
+
+## Inloggen met Google
+
+Naast naam + wachtwoord kan je inloggen met een Google-account. De browser toont de knop van Google Identity Services; de server controleert het ID-token van Google (handtekening, client-ID, vervaldatum) en koppelt je Google-account aan een spelersnaam die je de eerste keer kiest. Je e-mailadres wordt niet bewaard of getoond.
+
+Aanzetten:
+
+1. Ga naar [Google Cloud Console → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials) en maak (als dat nog niet bestaat) een project.
+2. Stel het *OAuth consent screen* in: type **External**, appnaam Letterduel, je eigen e-mail als contact. Je hoeft niets te laten verifiëren: de app vraagt alleen naam en e-mail.
+3. *Create credentials → OAuth client ID*, type **Web application**. Bij *Authorized JavaScript origins* zet je het adres van je site (bv. `https://letterduel-1.onrender.com`) en voor lokaal testen `http://localhost:3000` en `http://localhost`. Redirect-URI's zijn niet nodig.
+4. Kopieer de **Client ID** (eindigt op `.apps.googleusercontent.com`; dat is geen geheim) en zet die als `GOOGLE_CLIENT_ID` in Render (of `GOOGLE_CLIENT_ID=... npm start` lokaal).
 
 ## Hoe de data-laag werkt
 

@@ -70,6 +70,17 @@ export const auth = {
     setToken(r.token);
     return r.user;
   },
+  /** Client-ID voor "Inloggen met Google", of null als dat op de server uit staat. */
+  async googleClientId() {
+    try { return (await api('/api/config')).googleClientId || null; } catch { return null; }
+  },
+  /** Geeft de gebruiker terug, of {needName, suggestion} als er nog een spelersnaam gekozen moet worden. */
+  async loginGoogle({ credential, name }) {
+    const r = await api('/api/auth/google', name == null ? { credential } : { credential, name });
+    if (r.needName) return r;
+    setToken(r.token);
+    return r.user;
+  },
   async logout() {
     try { await api('/api/auth/logout', {}); } catch { /* al uitgelogd */ }
     setToken(null);

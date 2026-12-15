@@ -10,6 +10,8 @@
  *   GET  /api/health
  *   POST /api/auth/register  {name, password}  -> {token, user}
  *   POST /api/auth/login     {name, password}  -> {token, user}
+ *   GET  /api/config                          -> {googleClientId}
+ *   POST /api/auth/google    {credential, name?} -> {token, user} of {needName, suggestion}
  *   POST /api/auth/logout
  *   GET  /api/auth/me                          -> {uid, name}
  *   GET  /api/doc?path=players/u_1             -> {data}
@@ -78,6 +80,43 @@ function userFrom(req, url) {
   if (!s || Date.now() - s.created > SESSION_MAX_AGE) throw new HttpError(401, 'unauthenticated', 'niet ingelogd');
   return { ...s, token };
 }
+/* Inloggen met Google: de browser krijgt via Google Identity Services een
+ * ID-token (JWT). Wij controleren handtekening (Google-sleutels), afzender,
+ * doelgroep (onze client-ID) en vervaldatum. Zonder GOOGLE_CLIENT_ID staat dit uit. */
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
+let googleKeys = { at: 0, keys: {} };
+async function googleKey(kid) {
+  if (!googleKeys.keys[kid] || Date.now() - googleKeys.at > 3600 * 1000) {
+    const r = await fetch('https://www.googleapis.com/oauth2/v3/certs');
+    if (!r.ok) throw new HttpError(502, 'google_unreachable', 'Google niet bereikbaar');
+    const { keys } = await r.json();
+    googleKeys = { at: Date.now(), keys: Object.fromEntries(keys.map(k => [k.kid, crypto.createPublicKey({ key: k, format: 'jwk' })])) };
+  }
+  return googleKeys.keys[kid];
+}
+async function verifyGoogle(credential) {
+  const bad = () => new HttpError(401, 'bad_google', 'Google-login ongeldig');
+  if (typeof credential !== 'string' || credential.length > 4096) throw bad();
+  const [h, p, sig] = credential.split('.');
+  let header, claims;
+  try { header = JSON.parse(Buffer.from(h, 'base64url')); claims = JSON.parse(Buffer.from(p, 'base64url')); }
+  catch { throw bad(); }
+  if (header.alg !== 'RS256' || !sig) throw bad();
+  const key = await googleKey(header.kid);
+  if (!key || !crypto.verify('RSA-SHA256', Buffer.from(`${h}.${p}`), key, Buffer.from(sig, 'base64url'))) throw bad();
+  if (claims.aud !== GOOGLE_CLIENT_ID) throw bad();
+  if (!['accounts.google.com', 'https://accounts.google.com'].includes(claims.iss)) throw bad();
+  if (!(claims.exp * 1000 > Date.now()) || typeof claims.sub !== 'string') throw bad();
+  return claims;
+}
+const googleLinkKey = sub => 'google:' + sub; // kan niet botsen met namen (geen ':' toegestaan)
+function suggestName(claims) {
+  const base = String(claims.given_name || claims.name || 'speler').normalize('NFD').replace(/[^A-Za-z0-9_]/g, '').slice(0, 12) || 'speler';
+  let n = base.length >= 3 ? base : base + '_' + Math.floor(100 + Math.random() * 900);
+  for (let i = 0; store.getUser(n.toLowerCase()) && i < 50; i++) n = base.slice(0, 12) + Math.floor(100 + Math.random() * 900);
+  return n;
+}
+
 function checkCreds(body) {
   const { name, password } = body;
   if (typeof name !== 'string' || !/^[A-Za-z0-9_]{3,16}$/.test(name)) throw new HttpError(400, 'bad_name', 'ongeldige naam');
@@ -112,8 +151,27 @@ const routes = {
   'POST /api/auth/login': async ({ req }) => {
     const { name, password } = checkCreds(await readBody(req));
     const user = store.getUser(name.toLowerCase());
-    const ok = user && crypto.timingSafeEqual(Buffer.from(user.hash, 'hex'), Buffer.from(hashPw(password, user.salt), 'hex'));
+    const ok = user && user.hash && crypto.timingSafeEqual(Buffer.from(user.hash, 'hex'), Buffer.from(hashPw(password, user.salt), 'hex'));
     if (!ok) throw new HttpError(401, 'bad_login', 'naam of wachtwoord klopt niet');
+    return newSession(user);
+  },
+  'GET /api/config': () => ({ googleClientId: GOOGLE_CLIENT_ID || null }),
+  // {credential} -> sessie, of {needName, suggestion} bij de eerste keer; dan opnieuw met {credential, name}
+  'POST /api/auth/google': async ({ req }) => {
+    if (!GOOGLE_CLIENT_ID) throw new HttpError(404, 'google_off', 'Google-login staat uit');
+    const body = await readBody(req);
+    const claims = await verifyGoogle(body.credential);
+    const link = store.getUser(googleLinkKey(claims.sub));
+    const existing = link && store.getUser(link.nameL);
+    if (existing) return newSession(existing);
+    if (body.name == null) return { needName: true, suggestion: suggestName(claims) };
+    const name = body.name;
+    if (typeof name !== 'string' || !/^[A-Za-z0-9_]{3,16}$/.test(name)) throw new HttpError(400, 'bad_name', 'ongeldige naam');
+    const nameL = name.toLowerCase();
+    if (store.getUser(nameL)) throw new HttpError(409, 'name_taken', 'naam bezet');
+    const user = { uid: 'u_' + newId(), name, google: claims.sub, created: Date.now() };
+    store.putUser(nameL, user);
+    store.putUser(googleLinkKey(claims.sub), { nameL });
     return newSession(user);
   },
   'POST /api/auth/logout': ({ user }) => { store.putSession(user.token, null); return { ok: true }; },
@@ -161,7 +219,7 @@ const routes = {
     return { acquired: true };
   },
 };
-const PUBLIC_ROUTES = new Set(['GET /api/health', 'POST /api/auth/register', 'POST /api/auth/login']);
+const PUBLIC_ROUTES = new Set(['GET /api/health', 'GET /api/config', 'POST /api/auth/register', 'POST /api/auth/login', 'POST /api/auth/google']);
 
 /* ---------- live updates (SSE) ---------- */
 function events(req, res, url) {
