@@ -19,6 +19,7 @@ wordle_game_ranked/
 │     ├─ config.js         ← kies backend (auto / local / server) en API-adres
 │     ├─ game/logic.js     ← spelregels: kleuren, punten, ELO
 │     ├─ game/words.js     ← laadt words.json
+│     ├─ game/bot.js       ← Letterbot: tegenstander voor het oefenduel
 │     ├─ ui/dom.js         ← kleine DOM-hulpjes
 │     └─ api/              ← de data-laag
 │        ├─ index.js       ← kiest automatisch lokaal of server
@@ -38,6 +39,13 @@ wordle_game_ranked/
 ├─ Dockerfile
 └─ package.json
 ```
+
+## Spelmodi
+
+- **Ranked duel:** zoek een tegenstander, zelfde woord, 3 minuten, punten en ELO.
+- **Solo ladder:** alleen, woorden passend bij je solo-rating.
+- **Oefenen tegen de bot:** een duel tegen Letterbot (makkelijk, normaal, moeilijk), precies zoals een online duel maar zonder ELO en zonder server. Handig om dingen te testen. Je kan dit ook spelen terwijl je in de ranked-wachtrij staat: vindt het spel een tegenstander, dan stopt het botduel en begint het ranked duel.
+- **Privé duel:** daag een vriend uit, zonder ELO.
 
 ## Preview met VS Code Live Server
 

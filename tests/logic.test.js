@@ -40,3 +40,17 @@ test('query: where, orderBy, limit', () => {
     { collection: 'players', where: [['elo', '>', 1]], orderBy: ['elo', 'desc'], limit: 5 });
   assert.deepEqual(rows.map(r => r.id), ['b', 'c']);
 });
+
+test('bot: geldige tijdlijn en lost meestal op', async () => {
+  const { planBotGame, botState } = await import('../public/js/game/bot.js');
+  const answers = ['crane', 'slate', 'brick', 'plumb', 'ghost', 'fight', 'trace', 'crate', 'stare', 'raise', 'arose', 'least', 'irate', 'later', 'saint', 'roast'];
+  for (const level of ['easy', 'normal', 'hard']) {
+    const moves = planBotGame('ghost', answers, level);
+    assert.ok(moves.length >= 1 && moves.length <= 6);
+    assert.ok(moves.every((m, i) => i === 0 || m.at > moves[i - 1].at));
+    assert.ok(moves.at(-1).at <= DUEL_MS);
+    const s = botState(moves, moves.length, true);
+    assert.equal(s.done, true);
+    assert.equal(s.n, moves.length);
+  }
+});

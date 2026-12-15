@@ -58,6 +58,15 @@
         <div class="row"><button class="go" id="soloBtn">Start solo</button></div>
       </div>
       <div class="card">
+        <h2>Oefenen tegen de bot</h2>
+        <p>Een duel zoals online, tegen Letterbot. Telt niet mee voor je ELO. Je kan dit ook spelen terwijl je in de wachtrij voor ranked staat.</p>
+        <div class="row">
+          <button class="ghost" data-bot="easy">Makkelijk</button>
+          <button class="go" data-bot="normal">Normaal</button>
+          <button class="ghost" data-bot="hard">Moeilijk</button>
+        </div>
+      </div>
+      <div class="card">
         <h2>Privé duel</h2>
         <p>Daag een vriend uit voor een potje zonder ELO. Voeg eerst vrienden toe via de ranglijst of zoekfunctie.</p>
         <div id="friendQuick" class="list"></div>
@@ -100,6 +109,7 @@
           <div id="clock">3:00</div>
           <button class="ghost" id="quitBtn">Opgeven</button>
         </div>
+        <div id="gQueue" class="queue" hidden><span id="gQueueTxt"></span><button class="ghost" id="gQueueStop">Stop zoeken</button></div>
         <div id="msg"></div>
         <div id="board"></div>
         <div id="kb"></div>

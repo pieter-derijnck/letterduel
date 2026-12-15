@@ -7,6 +7,7 @@ import { connect } from './api/index.js';
 import { loadWords } from './game/words.js';
 import { DUEL_MS, START_RATING, evalGuess, points, eloDelta, soloDelta, enc, dec } from './game/logic.js';
 import { $, esc, fmt, sleep, modal, closeModal } from './ui/dom.js';
+import { BOT_LEVELS, planBotGame, botState } from './game/bot.js';
 
 let VALID = new Set(), ANS = [], wordRating = () => START_RATING;
 let db = null, auth = null, mode = null, myId = null, me = null;
@@ -173,15 +174,32 @@ async function findMatch() {
       $('findBtn').disabled = false; // anders blijft de knop na het duel uitgeschakeld
     } else {
       await ref.set({ waiting: { uid: myId, elo: me.elo, at: Date.now() } });
-      const t0 = Date.now();
-      searching = setInterval(() => { const left = 60000 - (Date.now() - t0); if (left <= 0) cancelSearch(); else toast('Zoeken naar een tegenstander… nog ' + fmt(left)); }, 500);
+      let t0 = Date.now(), beat = Date.now();
+      searching = setInterval(() => {
+        // Tijdens een botduel blijf je in de wachtrij; we vernieuwen je plek elke 20 s.
+        if (game?.mode === 'bot') {
+          t0 = Date.now();
+          if (Date.now() - beat > 20000) { beat = Date.now(); refreshQueue(); }
+          queueNote('Je staat in de wachtrij voor ranked. Vindt het spel iemand, dan stopt dit botduel.');
+          return;
+        }
+        const left = 60000 - (Date.now() - t0);
+        if (left <= 0) cancelSearch(); else toast('Zoeken naar een tegenstander… nog ' + fmt(left));
+      }, 500);
       $('cancelBtn').hidden = false;
     }
   } catch (err) { toast('Zoeken lukte niet, probeer opnieuw.'); $('findBtn').disabled = false; }
   finally { ref?.release().catch(() => {}); }
 }
+function queueNote(t) { $('gQueue').hidden = !t; $('gQueueTxt').textContent = t || ''; }
+async function refreshQueue() {
+  let ref;
+  try { ref = await lockLobby(); const s = await ref.get(); if (searching && s.exists && s.data().waiting?.uid === myId) await ref.set({ waiting: { uid: myId, elo: me.elo, at: Date.now() } }); }
+  catch { /* volgende keer opnieuw */ }
+  finally { ref?.release().catch(() => {}); }
+}
 async function cancelSearch(silent) {
-  clearInterval(searching); searching = null; $('cancelBtn').hidden = true; $('findBtn').disabled = false;
+  clearInterval(searching); searching = null; $('cancelBtn').hidden = true; $('findBtn').disabled = false; queueNote('');
   if (!silent) toast('Niemand gevonden. Probeer het zo nog eens, of daag een vriend uit.');
   let ref;
   try { ref = await lockLobby(); const s = await ref.get(); if (s.exists && s.data().waiting?.uid === myId) await ref.set({ waiting: null }); }
@@ -190,6 +208,7 @@ async function cancelSearch(silent) {
 }
 $('findBtn').onclick = findMatch;
 $('cancelBtn').onclick = () => { cancelSearch(true); toast(''); };
+$('gQueueStop').onclick = () => { cancelSearch(true); toast(''); };
 async function challenge(fid) {
   await db.collection('matches').add({ players: [myId, fid], mode: 'private', status: 'invite', by: myId, createdAt: Date.now(), wd: enc(duelWord()), elo: { [myId]: me.elo, [fid]: players.get(fid)?.elo ?? START_RATING } });
 }
@@ -201,6 +220,7 @@ async function onMatches() {
   for (const m of matches) {
     if (m.status === 'live' && !handled.has(m.id) && !(game && game.mid === m.id)) {
       handled.add(m.id);
+      if (game?.mode === 'bot') { closeModal(); endGame(); toast('Tegenstander gevonden! Het botduel is gestopt.'); }
       if (searching) cancelSearch(true);
       const s = await pRef(m.id, myId).get();
       if (s.exists && s.data().done) { /* al klaar */ }
@@ -237,12 +257,16 @@ async function settle(m, showIt) {
   finally { settling.delete(m.id); }
 }
 function showDuelResult(m, A, B, pa, pb, delta) {
-  const o = m.players.find(x => x !== myId), word = dec(m.wd).toUpperCase();
+  const o = m.players.find(x => x !== myId);
+  showResult({ word: dec(m.wd), oppName: pname(o), A, B, pa, pb, note: delta !== null ? `<div class="delta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${delta} ELO</div>` : '<div class="lbl">Privé duel, geen ELO.</div>' });
+}
+function showResult({ word, oppName, A, B, pa, pb, note }) {
+  word = word.toUpperCase();
   const t = A > B ? 'Gewonnen!' : A < B ? 'Verloren' : 'Gelijkspel';
   const line = p => p?.solved ? `${p.n} pogingen · ${(p.ms / 1000).toFixed(1)} s` : p?.left ? 'opgegeven' : 'niet geraden';
   modal(`<h2>${t}</h2><div class="lbl">Het woord was <b style="color:var(--ink)">${esc(word)}</b></div>
-  <div class="vs"><div><div class="lbl">Jij</div><div class="pts">${A}</div><div class="lbl">${line(pa)}</div></div><div class="lbl">vs</div><div><div class="lbl">${esc(pname(o))}</div><div class="pts">${B}</div><div class="lbl">${line(pb)}</div></div></div>
-  ${delta !== null ? `<div class="delta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${delta} ELO</div>` : '<div class="lbl">Privé duel, geen ELO.</div>'}
+  <div class="vs"><div><div class="lbl">Jij</div><div class="pts">${A}</div><div class="lbl">${line(pa)}</div></div><div class="lbl">vs</div><div><div class="lbl">${esc(oppName)}</div><div class="pts">${B}</div><div class="lbl">${line(pb)}</div></div></div>
+  ${note}
   <button class="go" id="okBtn">Verder</button>`);
   $('okBtn').onclick = () => { closeModal(); endGame(); };
 }
@@ -272,7 +296,7 @@ function newGame(o) {
   game = { guesses: [], pats: [], cur: '', done: false, start: 0, timer: null, ...o };
   buildBoard(); show('game'); say('');
   $('gPts').textContent = ''; $('side').hidden = game.mode === 'solo';
-  $('gMode').textContent = game.mode === 'solo' ? `Solo · woordrating ${game.rating}` : game.mode === 'ranked' ? 'Ranked duel' : 'Privé duel';
+  $('gMode').textContent = game.mode === 'solo' ? `Solo · woordrating ${game.rating}` : game.mode === 'ranked' ? 'Ranked duel' : game.mode === 'bot' ? `Botduel · ${BOT_LEVELS[game.level].label}` : 'Privé duel';
   $('quitBtn').hidden = false; $('clock').classList.remove('low');
 }
 function startDuel(m) {
@@ -283,6 +307,35 @@ function startDuel(m) {
   game.unsub = pRef(m.id, o).onSnapshot(s => { if (!game || game.mid !== m.id) return; const p = s.exists ? s.data() : null; renderMini(p); if (game.done) trySettle(); }, () => {});
   let c = 3; say('Klaar…'); $('clock').textContent = '3';
   const cd = setInterval(() => { c--; if (c > 0) { $('clock').textContent = c; } else { clearInterval(cd); say('Gaan!'); begin(); } }, 1000);
+}
+/* ---------- botduel: werkt als een online duel, maar zonder server en ELO ---------- */
+function startBotDuel(level) {
+  if (game || !ANS.length) return;
+  const word = duelWord();
+  newGame({ mode: 'bot', level, word, botMoves: planBotGame(word, ANS, level), botShown: 0 });
+  $('oppName').textContent = 'Letterbot'; renderMini(null);
+  let c = 3; say('Klaar…'); $('clock').textContent = '3';
+  const g = game;
+  const cd = setInterval(() => {
+    if (game !== g) return clearInterval(cd);
+    c--; if (c > 0) { $('clock').textContent = c; } else { clearInterval(cd); say('Gaan!'); begin(); startBot(); }
+  }, 1000);
+}
+function startBot() {
+  const g = game;
+  g.botTimer = setInterval(() => {
+    if (game !== g) return clearInterval(g.botTimer);
+    const el = performance.now() - g.start;
+    // Ben jij klaar, dan speelt de bot zijn resterende zetten versneld af (zijn tijden tellen gewoon).
+    const fastDue = g.done && (!g.lastFast || performance.now() - g.lastFast > 600);
+    if (g.botShown < g.botMoves.length && (g.botMoves[g.botShown].at <= el || fastDue)) { g.botShown++; g.lastFast = performance.now(); }
+    const p = botState(g.botMoves, g.botShown, g.done || el >= DUEL_MS);
+    if (p.n !== g.botLastN || p.done !== g.botLastDone) { g.botLastN = p.n; g.botLastDone = p.done; g.bot = p; renderMini(p); }
+    if (p.done && g.done && !g.settled) {
+      g.settled = true; clearInterval(g.botTimer);
+      showResult({ word: g.word, oppName: 'Letterbot', A: points(g.mine), B: points(p), pa: g.mine, pb: p, note: `<div class="lbl">Botduel (${BOT_LEVELS[g.level].label.toLowerCase()}), geen ELO.</div>` });
+    }
+  }, 200);
 }
 function renderMini(p) {
   const rows = p?.rows || [];
@@ -350,6 +403,7 @@ async function finish(solved, left) {
   const mine = { solved, n: game.guesses.length, ms: Math.min(DUEL_MS, game.ms), rows: game.pats };
   $('gPts').textContent = points(mine) + ' punten';
   say(solved ? 'Geraden! Wachten op je tegenstander…' : `Het woord was ${game.word.toUpperCase()}. Wachten op je tegenstander…`);
+  if (game.mode === 'bot') { game.mine = { ...mine, ...(left ? { left: true } : {}) }; return; }
   await pushProgress(true, solved, left);
   trySettle(); game.poll = setInterval(trySettle, 3000);
 }
@@ -360,8 +414,8 @@ async function trySettle() {
 }
 function endGame() {
   if (!game) return;
-  clearInterval(game.timer); clearInterval(game.poll); game.unsub && game.unsub();
-  game = null; route();
+  clearInterval(game.timer); clearInterval(game.poll); clearInterval(game.botTimer); game.unsub && game.unsub();
+  game = null; route(); queueNote('');
   if (!searching) { $('findBtn').disabled = false; $('cancelBtn').hidden = true; toast(''); }
 }
 $('quitBtn').onclick = () => {
@@ -394,6 +448,7 @@ function soloPick() {
   try { localStorage.setItem('ld-seen', JSON.stringify([...seen.slice(-300), ANS[i]])); } catch { /* vol */ }
   return i;
 }
+document.querySelectorAll('[data-bot]').forEach(b => { b.onclick = () => startBotDuel(b.dataset.bot); });
 $('soloBtn').onclick = () => {
   if (game || !ANS.length) return;
   const i = soloPick();
