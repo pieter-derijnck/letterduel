@@ -1,45 +1,151 @@
 /**
- * Simpele opslag: alles in het geheugen, met periodiek een JSON-bestand op schijf.
- * Prima voor een paar honderd spelers. Wil je later een echte database
- * (SQLite, Postgres, MongoDB...), vervang dan alleen dit bestand: de rest van
- * de server gebruikt enkel de functies die hier geëxporteerd worden.
+ * Opslag: alles in het geheugen, met periodiek een kopie op een blijvende plek.
+ *
+ * Twee manieren om te bewaren:
+ *  - JSON-bestand (standaard): `DATA_FILE`, prima op je eigen pc of een VPS.
+ *  - Supabase (gratis Postgres): zet `SUPABASE_URL` en `SUPABASE_KEY` (de
+ *    secret / service_role key). Nodig op hosts zonder blijvende schijf, zoals
+ *    het gratis plan van Render: daar is een bestand na elke herstart weg.
+ *    De tabel maak je één keer aan met server/supabase.sql.
+ *
+ * De rest van de server gebruikt alleen de functies die hier geëxporteerd
+ * worden en wacht bij het opstarten op `await store.ready`.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 
-export function createStore(file) {
+export function createStore(file, env = process.env) {
   const state = { docs: {}, users: {}, sessions: {} };
-  if (fs.existsSync(file)) Object.assign(state, JSON.parse(fs.readFileSync(file, 'utf8')));
+  const backend = env.SUPABASE_URL && env.SUPABASE_KEY
+    ? supabaseBackend(env.SUPABASE_URL, env.SUPABASE_KEY, env.SUPABASE_TABLE || 'letterduel_kv')
+    : fileBackend(file);
 
+  const ready = backend.load(state);
+
+  return {
+    ready,
+    describe: backend.describe,
+    flush: () => backend.flush(state),
+    // documenten
+    getDoc: p => state.docs[p] ?? null,
+    putDoc(p, data) { if (data == null) delete state.docs[p]; else state.docs[p] = data; backend.changed('docs', p, data); },
+    entries: () => Object.entries(state.docs),
+    // accounts
+    getUser: nameL => state.users[nameL] ?? null,
+    putUser(nameL, u) { state.users[nameL] = u; backend.changed('users', nameL, u); },
+    // sessies (login-tokens)
+    getSession: t => state.sessions[t] ?? null,
+    putSession(t, s) { if (s == null) delete state.sessions[t]; else state.sessions[t] = s; backend.changed('sessions', t, s); },
+    pruneSessions(maxAgeMs) {
+      const now = Date.now();
+      for (const [t, s] of Object.entries(state.sessions)) {
+        if (now - s.created > maxAgeMs) { delete state.sessions[t]; backend.changed('sessions', t, null); }
+      }
+    },
+  };
+}
+
+/* ---------- JSON-bestand ---------- */
+function fileBackend(file) {
   let timer = null;
-  function save() {
+  let current = null;
+  function flush(state = current) {
     clearTimeout(timer);
-    timer = setTimeout(flush, 500);
-  }
-  function flush() {
-    clearTimeout(timer);
+    if (!state) return Promise.resolve();
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = file + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(state));
     fs.renameSync(tmp, file); // atomisch vervangen
+    return Promise.resolve();
+  }
+  return {
+    describe: file,
+    async load(state) {
+      current = state;
+      if (fs.existsSync(file)) Object.assign(state, JSON.parse(fs.readFileSync(file, 'utf8')));
+    },
+    changed() { clearTimeout(timer); timer = setTimeout(flush, 500); },
+    flush,
+  };
+}
+
+/* ---------- Supabase (PostgREST), zonder dependencies ---------- */
+// Elke speler, elk document en elke sessie is één rij {k, v} in de tabel.
+const PREFIX = { docs: 'd:', users: 'u:', sessions: 's:' };
+
+function supabaseBackend(baseUrl, key, table) {
+  const api = `${baseUrl.replace(/\/+$/, '')}/rest/v1/${encodeURIComponent(table)}`;
+  const headers = { apikey: key, 'Content-Type': 'application/json' };
+  if (key.startsWith('eyJ')) headers.Authorization = `Bearer ${key}`; // oude JWT-sleutels
+
+  const dirty = new Map();   // k -> v (null = verwijderen)
+  let timer = null;
+  let running = null;        // lopende flush
+  let failures = 0;
+
+  async function call(url, init) {
+    const res = await fetch(url, { ...init, headers: { ...headers, ...init.headers } });
+    if (!res.ok) throw new Error(`Supabase ${init.method || 'GET'} ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    return res;
   }
 
+  async function writeOnce() {
+    if (!dirty.size) return;
+    const batch = [...dirty];
+    dirty.clear();
+    const upserts = batch.filter(([, v]) => v != null).map(([k, v]) => ({ k, v }));
+    const deletes = batch.filter(([, v]) => v == null).map(([k]) => k);
+    try {
+      for (let i = 0; i < upserts.length; i += 500) {
+        await call(`${api}?on_conflict=k`, {
+          method: 'POST',
+          headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify(upserts.slice(i, i + 500)),
+        });
+      }
+      for (let i = 0; i < deletes.length; i += 100) {
+        const list = deletes.slice(i, i + 100).map(k => `"${k.replace(/["\\]/g, '\\$&')}"`).join(',');
+        await call(`${api}?k=in.(${encodeURIComponent(list)})`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+      }
+      failures = 0;
+    } catch (e) {
+      // niets kwijtraken: wat mislukte opnieuw proberen, nieuwere wijzigingen gaan voor
+      for (const [k, v] of batch) if (!dirty.has(k)) dirty.set(k, v);
+      failures++;
+      throw e;
+    }
+  }
+
+  function flush() {
+    clearTimeout(timer);
+    if (running) return running.then(() => (dirty.size ? flush() : undefined));
+    running = writeOnce()
+      .catch(e => {
+        console.error(e.message);
+        schedule(Math.min(60000, 1000 * 2 ** failures));
+      })
+      .finally(() => { running = null; });
+    return running;
+  }
+  function schedule(ms = 1000) { clearTimeout(timer); timer = setTimeout(flush, ms); }
+
   return {
-    flush,
-    // documenten
-    getDoc: p => state.docs[p] ?? null,
-    putDoc(p, data) { if (data == null) delete state.docs[p]; else state.docs[p] = data; save(); },
-    entries: () => Object.entries(state.docs),
-    // accounts
-    getUser: nameL => state.users[nameL] ?? null,
-    putUser(nameL, u) { state.users[nameL] = u; save(); },
-    // sessies (login-tokens)
-    getSession: t => state.sessions[t] ?? null,
-    putSession(t, s) { if (s == null) delete state.sessions[t]; else state.sessions[t] = s; save(); },
-    pruneSessions(maxAgeMs) {
-      const now = Date.now();
-      for (const [t, s] of Object.entries(state.sessions)) if (now - s.created > maxAgeMs) delete state.sessions[t];
-      save();
+    describe: `Supabase-tabel ${table}`,
+    async load(state) {
+      const pageSize = 1000;
+      for (let from = 0; ; from += pageSize) {
+        const res = await call(`${api}?select=k,v&order=k`, {
+          headers: { Range: `${from}-${from + pageSize - 1}`, 'Range-Unit': 'items' },
+        });
+        const rows = await res.json();
+        for (const { k, v } of rows) {
+          const kind = Object.keys(PREFIX).find(x => k.startsWith(PREFIX[x]));
+          if (kind) state[kind][k.slice(PREFIX[kind].length)] = v;
+        }
+        if (rows.length < pageSize) break;
+      }
     },
+    changed(kind, id, value) { dirty.set(PREFIX[kind] + id, value ?? null); schedule(); },
+    flush,
   };
 }

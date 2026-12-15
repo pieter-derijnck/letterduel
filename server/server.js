@@ -38,6 +38,7 @@ const SESSION_MAX_AGE = 30 * 24 * 3600 * 1000;
 const MAX_BODY = 100 * 1024;
 
 const store = createStore(DATA_FILE);
+await store.ready;                 // data inladen (bestand of Supabase) vóór we verzoeken aannemen
 store.pruneSessions(SESSION_MAX_AGE);
 const leases = new Map();          // pad -> {holder, until}
 const streams = new Set();         // open SSE-verbindingen
@@ -209,5 +210,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => console.log(`Letterduel draait op http://localhost:${PORT}  (data: ${path.relative(ROOT, DATA_FILE)})`));
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { store.flush(); process.exit(0); });
+server.listen(PORT, HOST, () => console.log(`Letterduel draait op http://localhost:${PORT}  (data: ${store.describe})`));
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => {
+  try { await store.flush(); } finally { process.exit(0); }
+});

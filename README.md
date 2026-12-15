@@ -29,7 +29,8 @@ wordle_game_ranked/
 │        └─ rules.js       ← wie mag wat schrijven (gedeeld met de server)
 ├─ server/
 │  ├─ server.js            ← webserver + API + live updates
-│  ├─ store.js             ← opslag (JSON-bestand), vervangbaar door een echte DB
+│  ├─ store.js             ← opslag: JSON-bestand of Supabase
+│  ├─ supabase.sql         ← tabel voor Supabase (één keer uitvoeren)
 │  └─ data/                ← hier komt db.json (staat in .gitignore)
 ├─ tests/                  ← npm test
 ├─ tools/build_words.py    ← woordenlijst opnieuw genereren
@@ -81,8 +82,22 @@ Instellingen via omgevingsvariabelen:
 | `HOST`        | `0.0.0.0`               | netwerkinterface                            |
 | `DATA_FILE`   | `server/data/db.json`   | waar de data bewaard wordt                  |
 | `CORS_ORIGIN` | `*`                     | toegestane origin als de front-end elders draait |
+| `SUPABASE_URL` | (leeg)                 | zet je dit en `SUPABASE_KEY`, dan komt de data in Supabase i.p.v. `DATA_FILE` |
+| `SUPABASE_KEY` | (leeg)                 | de **secret** key (of oude `service_role` key) van je Supabase-project. Geheim houden! |
+| `SUPABASE_TABLE` | `letterduel_kv`      | tabelnaam in Supabase                       |
 
 ## Online zetten
+
+**Gratis: Render + Supabase.** Zo draait de officiële versie.
+
+1. Zet de code in een GitHub-repo. Maak op [render.com](https://render.com) een *Web Service* van die repo: runtime Node, build `npm install`, start `npm start`, plan Free. Elke push naar `main` zet automatisch een nieuwe versie online.
+2. Het gratis plan van Render heeft geen blijvende schijf: een `db.json` is na elke herstart of nieuwe versie weg. Daarom bewaart de server de data in [Supabase](https://supabase.com) (gratis Postgres):
+   - Maak een project aan, open de *SQL Editor* en voer `server/supabase.sql` uit.
+   - Kopieer onder *Project Settings → API* de Project URL en de secret key.
+   - Zet ze in Render onder *Environment* als `SUPABASE_URL` en `SUPABASE_KEY`. Render start dan opnieuw op en leest alles uit Supabase.
+3. Om te weten: een gratis Render-service slaapt na ~15 minuten zonder bezoek (eerste bezoek duurt dan ~1 minuut), en een gratis Supabase-project wordt gepauzeerd na een week zonder activiteit (weer aanzetten in het Supabase-dashboard; de data blijft).
+
+De server houdt alles in het geheugen en schrijft wijzigingen binnen ongeveer een seconde naar Supabase. Draai daarom maar **één** exemplaar van de server tegelijk.
 
 **Optie A: één Node-server (aanbevolen).** Zet de map op een VPS of een host met Node (bv. Render, Railway, Fly.io), start met `npm start` en zet er een reverse proxy met HTTPS voor. Een voorbeeld staat in `deploy/nginx.conf.example`, en `deploy/letterduel.service.example` houdt de server draaiende met systemd. Belangrijk bij een proxy: zet buffering uit voor `/api/events` (live updates).
 
@@ -111,7 +126,7 @@ Een andere database gebruiken (SQLite, Postgres, Firebase…)? Vervang `server/s
 ## Goed om te weten voor productie
 
 - **ELO en scores worden nog in de browser berekend** en dan opgeslagen. De regels beperken wie wat schrijft, maar een handige speler kan zijn eigen rating aanpassen. Wil je dat dichttimmeren, verplaats dan de afrekening van een duel (`settle` in `app.js`) en de solo-uitslag naar de server; de rekenregels staan al los in `js/game/logic.js`.
-- De JSON-opslag is prima voor een paar honderd spelers. Daarboven: een echte database via `store.js`.
+- De opslag (JSON-bestand of Supabase) houdt alles in het geheugen: prima voor een paar honderd tot een paar duizend spelers.
 - Er is nog geen rate limiting op inloggen; zet dat in je reverse proxy of voeg het toe in `server.js`.
 
 ## Woordenlijsten en licentie
