@@ -46,6 +46,7 @@ wordle_game_ranked/
 - **Solo ladder:** alleen, woorden passend bij je solo-rating.
 - **Oefenen tegen de bot:** een duel tegen Letterbot (makkelijk, normaal, moeilijk), precies zoals een online duel maar zonder ELO en zonder server. Handig om dingen te testen. Je kan dit ook spelen terwijl je in de ranked-wachtrij staat: vindt het spel een tegenstander, dan stopt het botduel en begint het ranked duel.
 - **Privé duel:** daag een vriend uit, zonder ELO.
+- **Meekijken:** ben je klaar met raden in een duel (online of tegen de bot), dan zie je live de letters van je tegenstander en wat die aan het typen is. De server geeft die letters pas vrij als jij zelf klaar bent, zodat je niet kan spieken.
 
 ## Preview met VS Code Live Server
 

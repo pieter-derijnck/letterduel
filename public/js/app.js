@@ -353,7 +353,7 @@ function startDuel(m) {
   if (game) return;
   const o = m.players.find(x => x !== myId);
   newGame({ mode: m.mode, mid: m.id, m, word: dec(m.wd), opp: o });
-  $('oppName').textContent = pname(o); $('oppState').textContent = 'Aan het raden'; renderMini(null);
+  $('oppName').textContent = pname(o); $('oppState').textContent = 'Aan het raden'; renderMini(null); spectateLabel(false);
   game.unsub = pRef(m.id, o).onSnapshot(s => { if (!game || game.mid !== m.id) return; const p = s.exists ? s.data() : null; renderMini(p); if (game.done) trySettle(); }, () => {});
   let c = 3; say('Klaar…'); $('clock').textContent = '3';
   const cd = setInterval(() => { c--; if (c > 0) { $('clock').textContent = c; } else { clearInterval(cd); say('Gaan!'); begin(); } }, 1000);
@@ -363,7 +363,7 @@ function startBotDuel(level) {
   if (game || !ANS.length) return;
   const word = duelWord();
   newGame({ mode: 'bot', level, word, botMoves: planBotGame(word, ANS, level), botShown: 0 });
-  $('oppName').textContent = 'Letterbot'; renderMini(null);
+  $('oppName').textContent = 'Letterbot'; renderMini(null); spectateLabel(false);
   let c = 3; say('Klaar…'); $('clock').textContent = '3';
   const g = game;
   const cd = setInterval(() => {
@@ -376,11 +376,18 @@ function startBot() {
   g.botTimer = setInterval(() => {
     if (game !== g) return clearInterval(g.botTimer);
     const el = performance.now() - g.start;
-    // Ben jij klaar, dan speelt de bot zijn resterende zetten versneld af (zijn tijden tellen gewoon).
-    const fastDue = g.done && (!g.lastFast || performance.now() - g.lastFast > 600);
-    if (g.botShown < g.botMoves.length && (g.botMoves[g.botShown].at <= el || fastDue)) { g.botShown++; g.lastFast = performance.now(); }
+    // Ben jij klaar, dan kijk je mee en speelt de bot zijn resterende zetten versneld af
+    // (zo'n 1,6 s per poging, letter per letter); zijn echte tijden tellen voor de punten.
+    const now = performance.now(), next = g.botMoves[g.botShown];
+    if (g.done && !g.lastFast) g.lastFast = now;
+    if (next && (g.done ? now - g.lastFast > 1600 : next.at <= el)) { g.botShown++; g.lastFast = now; }
     const p = botState(g.botMoves, g.botShown, g.done || el >= DUEL_MS);
-    if (p.n !== g.botLastN || p.done !== g.botLastDone) { g.botLastN = p.n; g.botLastDone = p.done; g.bot = p; renderMini(p); }
+    const typing = g.botMoves[g.botShown] && !p.done
+      ? g.botMoves[g.botShown].guess.slice(0, g.done ? Math.floor((now - g.lastFast) / 250) : Math.max(0, Math.floor((el - g.botMoves[g.botShown].at + 1800) / 300)))
+      : '';
+    g.oppLive = { guesses: g.botMoves.slice(0, g.botShown).map(m => m.guess), cur: typing.slice(0, 5) };
+    if (p.n !== g.botLastN || p.done !== g.botLastDone) { g.botLastN = p.n; g.botLastDone = p.done; renderMini(p); }
+    else if (g.spectating) drawOpp();
     if (p.done && g.done && !g.settled) {
       g.settled = true; clearInterval(g.botTimer);
       showResult({ word: g.word, oppName: 'Letterbot', A: points(g.mine), B: points(p), pa: g.mine, pb: p, note: `<div class="lbl">Botduel (${BOT_LEVELS[g.level].label.toLowerCase()}), geen ELO.</div>` });
@@ -388,10 +395,55 @@ function startBot() {
   }, 200);
 }
 function renderMini(p) {
+  if (game) game.oppP = p;
+  drawOpp();
   const rows = p?.rows || [];
-  $('oppMini').innerHTML = Array.from({ length: 6 }, (_, i) => `<div>${Array.from({ length: 5 }, (_, j) => `<span class="${rows[i] ? 'c' + rows[i][j] : ''}"></span>`).join('')}</div>`).join('');
   $('oppState').textContent = p?.done ? (p.solved ? `Geraden in ${p.n} · ${points(p)} pnt` : p.left ? 'Opgegeven' : 'Niet geraden') : rows.length ? `${rows.length} pogingen` : 'Aan het raden';
 }
+/** Bord van de tegenstander: alleen kleuren, of met letters als je meekijkt. */
+function drawOpp() {
+  const p = game?.oppP, rows = p?.rows || [];
+  const live = game?.spectating ? game.oppLive : null;
+  const guesses = live?.guesses || [];
+  const cur = live && !p?.done ? (live.cur || '') : '';
+  $('oppMini').classList.toggle('spec', !!live);
+  $('oppMini').innerHTML = Array.from({ length: 6 }, (_, i) => {
+    const g = guesses[i], pat = rows[i] || (g ? evalGuess(g, game.word) : null);
+    const typing = !g && i === guesses.length ? cur : '';
+    return `<div>${Array.from({ length: 5 }, (_, j) => {
+      const ch = live ? (g ? g[j] : typing[j] || '') : '';
+      return `<span class="${pat ? 'c' + pat[j] : ch ? 'f' : ''}">${esc(ch)}</span>`;
+    }).join('')}</div>`;
+  }).join('');
+}
+function spectateLabel(on) { $('oppLbl').textContent = on ? 'Live meekijken' : 'Tegenstander'; }
+/** Na je eigen laatste poging: de letters van je tegenstander live volgen. */
+function startSpectate() {
+  const g = game;
+  if (!g || g.spectating) return;
+  g.spectating = true; spectateLabel(true); drawOpp();
+  if (g.mid) {
+    g.unsubLive = db.doc(`matches/${g.mid}/live/${g.opp}`).onSnapshot(s => {
+      if (game !== g) return;
+      g.oppLive = s.exists ? s.data() : null; drawOpp();
+    }, () => {});
+  }
+}
+
+/* Je eigen letters en wat je typt, voor de meekijkende tegenstander (max. ~4x per seconde). */
+let liveQueued = false, liveChain = Promise.resolve();
+function pushLive() {
+  const g = game;
+  if (!g?.mid || liveQueued) return;
+  liveQueued = true;
+  setTimeout(() => {
+    liveQueued = false;
+    if (game !== g) return;
+    const body = { guesses: [...g.guesses], cur: g.done ? '' : g.cur };
+    liveChain = liveChain.then(() => db.doc(`matches/${g.mid}/live/${myId}`).set(body)).catch(() => {});
+  }, 250);
+}
+
 function begin() {
   game.start = performance.now(); game.live = true;
   game.timer = setInterval(() => {
@@ -412,6 +464,7 @@ function key(k) {
     t && (t.classList.remove('pop'), void t.offsetWidth, t.classList.add('pop'));
   }
   paintRow(game.guesses.length);
+  pushLive();
 }
 function submit() {
   const g = game.cur, row = $('board').children[game.guesses.length];
@@ -422,7 +475,7 @@ function submit() {
   }
   const p = evalGuess(g, game.word);
   game.guesses.push(g); game.pats.push(p); game.cur = '';
-  paintRow(game.guesses.length - 1); paintKeys(); say('');
+  paintRow(game.guesses.length - 1); paintKeys(); say(''); pushLive();
   const solved = p === '22222';
   if (solved || game.guesses.length === 6) finish(solved);
   else if (game.mid) pushProgress(false, false);
@@ -453,8 +506,11 @@ async function finish(solved, left) {
   const mine = { solved, n: game.guesses.length, ms: Math.min(DUEL_MS, game.ms), rows: game.pats };
   $('gPts').textContent = points(mine) + ' punten';
   say(solved ? 'Geraden! Wachten op je tegenstander…' : `Het woord was ${game.word.toUpperCase()}. Wachten op je tegenstander…`);
-  if (game.mode === 'bot') { game.mine = { ...mine, ...(left ? { left: true } : {}) }; return; }
+  if (game.mode === 'bot') { game.mine = { ...mine, ...(left ? { left: true } : {}) }; startSpectate(); return; }
+  pushLive();
+  const g = game;
   await pushProgress(true, solved, left);
+  if (game === g) startSpectate(); // pas nu weet de server dat jij klaar bent
   trySettle(); game.poll = setInterval(trySettle, 3000);
 }
 async function trySettle() {
@@ -464,7 +520,7 @@ async function trySettle() {
 }
 function endGame() {
   if (!game) return;
-  clearInterval(game.timer); clearInterval(game.poll); clearInterval(game.botTimer); game.unsub && game.unsub();
+  clearInterval(game.timer); clearInterval(game.poll); clearInterval(game.botTimer); game.unsub && game.unsub(); game.unsubLive && game.unsubLive();
   game = null; route(); queueNote('');
   if (!searching) { $('findBtn').disabled = false; $('cancelBtn').hidden = true; toast(''); }
 }

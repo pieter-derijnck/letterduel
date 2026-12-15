@@ -54,3 +54,15 @@ test('bot: geldige tijdlijn en lost meestal op', async () => {
     assert.equal(s.n, moves.length);
   }
 });
+
+test('regels: live letters pas zichtbaar als je zelf klaar bent', async () => {
+  const { canRead } = await import('../public/js/api/rules.js');
+  const docs = { 'matches/m1': { players: ['a', 'b'] }, 'matches/m1/p/a': { done: false } };
+  const getDoc = p => docs[p] ?? null;
+  assert.equal(canRead({ uid: 'b', path: 'matches/m1/live/b', getDoc }), true);
+  assert.notEqual(canRead({ uid: 'a', path: 'matches/m1/live/b', getDoc }), true);
+  docs['matches/m1/p/a'].done = true;
+  assert.equal(canRead({ uid: 'a', path: 'matches/m1/live/b', getDoc }), true);
+  assert.notEqual(canRead({ uid: 'c', path: 'matches/m1/live/b', getDoc }), true);
+  assert.equal(canRead({ uid: 'a', path: 'players/b', getDoc }), true);
+});

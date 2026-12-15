@@ -102,3 +102,8 @@ footer a{color:var(--mute)}
 .queue{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#1d2e3a;border:2px solid #3d7ea6;border-radius:12px;padding:8px 12px;margin-bottom:10px;font-size:14px}
 .queue span{flex:1}
 .queue button{min-height:36px}
+
+/* Meekijken: bord van de tegenstander met letters */
+.mini.spec span{width:34px;height:34px;display:grid;place-items:center;font:15px/1 "Archivo Black",sans-serif;text-transform:uppercase;color:#fff}
+.mini.spec span.c1{color:#22102a}
+.mini.spec span.f{border-color:var(--mute)}

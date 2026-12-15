@@ -29,7 +29,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createStore } from './store.js';
 import { runQuery, isDocPath, isCollectionPath, newId } from '../public/js/api/query.js';
-import { canWrite } from '../public/js/api/rules.js';
+import { canWrite, canRead } from '../public/js/api/rules.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
@@ -177,9 +177,11 @@ const routes = {
   'POST /api/auth/logout': ({ user }) => { store.putSession(user.token, null); return { ok: true }; },
   'GET /api/auth/me': ({ user }) => ({ uid: user.uid, name: user.name }),
 
-  'GET /api/doc': ({ url }) => {
+  'GET /api/doc': ({ url, user }) => {
     const p = url.searchParams.get('path');
     if (!isDocPath(p)) throw new HttpError(400, 'bad_path');
+    const ok = canRead({ uid: user.uid, path: p, getDoc: store.getDoc });
+    if (ok !== true) throw new HttpError(403, 'permission_denied', ok);
     return { data: store.getDoc(p) };
   },
   'POST /api/doc': async ({ req, user }) => {
@@ -201,13 +203,15 @@ const routes = {
     write(user.uid, collection + '/' + id, data);
     return { id };
   },
-  'POST /api/query': async ({ req }) => {
+  'POST /api/query': async ({ req, user }) => {
     const q = await readBody(req);
     if (!isCollectionPath(q.collection)) throw new HttpError(400, 'bad_path');
     const ops = ['==', '!=', '<', '<=', '>', '>=', 'array-contains', 'in'];
     if (q.where && !(Array.isArray(q.where) && q.where.every(w => Array.isArray(w) && w.length === 3 && ops.includes(w[1])))) throw new HttpError(400, 'bad_query');
     const limit = Math.min(Number(q.limit) || 500, 500);
-    return { rows: runQuery(store.entries(), { collection: q.collection, where: q.where, orderBy: q.orderBy, limit }) };
+    const rows = runQuery(store.entries(), { collection: q.collection, where: q.where, orderBy: q.orderBy })
+      .filter(r => canRead({ uid: user.uid, path: q.collection + '/' + r.id, getDoc: store.getDoc }) === true);
+    return { rows: rows.slice(0, limit) };
   },
   'POST /api/lease': async ({ req, user }) => {
     const { op, path: p, ttlMs } = await readBody(req);

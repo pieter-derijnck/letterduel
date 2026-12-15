@@ -8,7 +8,7 @@
  * (De login hoort bij het tabblad: sessionStorage.)
  */
 import { runQuery, newId } from './query.js';
-import { canWrite } from './rules.js';
+import { canWrite, canRead } from './rules.js';
 
 const PREFIX = 'ld:doc:';
 const SESSION_KEY = 'ld:local-user';
@@ -39,7 +39,11 @@ function* entries() {
 const critical = (name, fn) => navigator.locks ? navigator.locks.request('ld:' + name, fn) : fn();
 
 export const driver = {
-  async get(path) { return read(path); },
+  async get(path) {
+    const ok = canRead({ uid, path, getDoc: read });
+    if (ok !== true) throw Object.assign(new Error(ok), { code: 'permission_denied' });
+    return read(path);
+  },
   async set(path, data) { write(path, data); },
   async update(path, data) {
     const cur = read(path);
@@ -48,7 +52,7 @@ export const driver = {
   },
   async delete(path) { write(path, null); },
   async add(col, data) { const id = newId(); write(col + '/' + id, data); return id; },
-  async query(q) { return runQuery(entries(), q); },
+  async query(q) { return runQuery(entries(), q).filter(r => canRead({ uid, path: q.collection + '/' + r.id, getDoc: read }) === true); },
   async acquire(path, ttlMs) {
     return critical('lease:' + path, () => {
       const k = 'ld:lease:' + path, now = Date.now();

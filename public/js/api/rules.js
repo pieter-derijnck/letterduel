@@ -32,8 +32,8 @@ export function canWrite({ uid, path, before, after, getDoc }) {
     if (after && JSON.stringify(after.players) !== JSON.stringify(before.players)) return 'spelers liggen vast';
     return true;
   }
-  // matches/{id}/p/{uid}: je eigen voortgang in een duel
-  if (s[0] === 'matches' && s.length === 4 && s[2] === 'p') {
+  // matches/{id}/p/{uid} (voortgang) en matches/{id}/live/{uid} (letters + wat je typt): alleen je eigen
+  if (s[0] === 'matches' && s.length === 4 && (s[2] === 'p' || s[2] === 'live')) {
     if (s[3] !== uid) return 'alleen je eigen voortgang';
     return isPlayerIn(getDoc('matches/' + s[1])) ? true : 'geen deelnemer';
   }
@@ -46,4 +46,23 @@ export function canWrite({ uid, path, before, after, getDoc }) {
     return true;
   }
   return 'onbekend pad';
+}
+
+/**
+ * Leesregels. Alles is leesbaar voor ingelogde spelers, behalve de live letters
+ * van een duel (matches/{id}/live/{uid}): die ziet de tegenstander pas als hij
+ * zelf klaar is met raden (meekijken zonder vals spelen).
+ * @returns {true|string}
+ */
+export function canRead({ uid, path, getDoc }) {
+  if (!uid) return 'niet ingelogd';
+  const s = path.split('/');
+  if (s[0] === 'matches' && s.length >= 3 && s[2] === 'live') {
+    if (s.length === 3) return 'niet per collectie';
+    if (s[3] === uid) return true;
+    const m = getDoc('matches/' + s[1]);
+    if (!m || !Array.isArray(m.players) || !m.players.includes(uid)) return 'geen deelnemer';
+    return getDoc(`matches/${s[1]}/p/${uid}`)?.done ? true : 'pas meekijken als je zelf klaar bent';
+  }
+  return true;
 }
