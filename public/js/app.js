@@ -169,6 +169,8 @@ async function findMatch() {
       const m = db.collection('matches').doc();
       await m.set({ players: [w.uid, myId], mode: 'ranked', status: 'live', by: myId, createdAt: Date.now(), liveAt: Date.now(), wd: enc(duelWord()), elo: { [w.uid]: w.elo, [myId]: me.elo } });
       await ref.set({ waiting: null });
+      toast('Tegenstander gevonden!');
+      $('findBtn').disabled = false; // anders blijft de knop na het duel uitgeschakeld
     } else {
       await ref.set({ waiting: { uid: myId, elo: me.elo, at: Date.now() } });
       const t0 = Date.now();
@@ -347,6 +349,7 @@ function endGame() {
   if (!game) return;
   clearInterval(game.timer); clearInterval(game.poll); game.unsub && game.unsub();
   game = null; route();
+  if (!searching) { $('findBtn').disabled = false; $('cancelBtn').hidden = true; toast(''); }
 }
 $('quitBtn').onclick = () => {
   if (!game || game.done) return;
