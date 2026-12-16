@@ -6,7 +6,7 @@
  */
 import { connect } from './api/index.js';
 import { loadWords } from './game/words.js';
-import { DUEL_MS, START_RATING, evalGuess, points, dayId, dailyOrder } from './game/logic.js';
+import { DUEL_MS, START_RATING, evalGuess, points, dayId, dailyOrder, ACH } from './game/logic.js';
 import { $, esc, fmt, modal, closeModal } from './ui/dom.js';
 import { planBotGame, botState } from './game/bot.js';
 import { t, lang, setLang, applyStatic, onLangChange, errText, dec1 } from './i18n.js';
@@ -250,6 +250,16 @@ document.addEventListener('click', async e => {
   } catch (err) { toast(t('err.generic') + errText(err)); }
 });
 function toast(t) { $('queueInfo').textContent = t; }
+/** Pop-up rechtsonder voor een nieuw achievement. */
+function achPop(ids) {
+  for (const id of ids) {
+    const a = ACH.find(x => x.id === id); if (!a) continue;
+    const el = document.createElement('div'); el.className = 'achPop'; el.setAttribute('role', 'status');
+    el.innerHTML = `<span class="ai">${a.icon}</span><div><div class="lbl">${t('ach.new')}</div><b>${esc(a[lang][0])}</b><div class="lbl">${esc(a[lang][1])}</div></div>`;
+    document.body.appendChild(el); play('invite');
+    setTimeout(() => el.classList.add('out'), 4500); setTimeout(() => el.remove(), 5200);
+  }
+}
 
 /* ---------- matchmaking (de spelmotor koppelt spelers) ---------- */
 const duelWord = () => ANS[Math.floor(Math.random() * Math.floor(ANS.length * 0.6))]; // alleen voor het botduel
@@ -719,7 +729,7 @@ function startSession(user) {
   db.game('hello').then(() => resumeSolo()).catch(err => { $('warn').hidden = false; $('warn').textContent = t('warn.profile') + errText(err); });
   unsubs.push(
     db.doc('players/' + myId).onSnapshot(s => {
-      if (s.exists) { me = s.data(); renderMe(); renderLB(); onMatches(); renderProfile(); }
+      if (s.exists) { const was = me?.ach; me = s.data(); if (was) achPop(Object.keys(me.ach || {}).filter(id => !was[id])); renderMe(); renderLB(); onMatches(); renderProfile(); }
     }, () => {}),
     db.collection('players').orderBy('elo', 'desc').limit(500).onSnapshot(s => { playersLoaded = true; players = new Map(s.docs.map(d => [d.id, d.data()])); renderLB(); renderFriends(); renderMatches(); }, () => {}),
     db.collection('requests').where('to', '==', myId).onSnapshot(s => { reqIn = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriends(); }, () => {}),

@@ -5,7 +5,7 @@
  */
 import { $, esc } from './ui/dom.js';
 import { t, lang, dec1 } from './i18n.js';
-import { rankOf, seasonGap, SEASON_BOOST, SEASON_MAX_LOSSES } from './game/logic.js';
+import { rankOf, seasonGap, SEASON_BOOST, SEASON_MAX_LOSSES, ACH } from './game/logic.js';
 import { rankBadge, rankName, tiersIn, seasonBadges } from './ranks.js';
 
 const locale = () => (lang === 'nl' ? 'nl-BE' : 'en-GB');
@@ -65,7 +65,7 @@ export function renderHistory(state) {
        `<b>${pc(me.w || 0, me.games)}</b> ${t('h.winW')} · <b>${esc(me.games || 0)}</b> duels (${esc(me.w || 0)}${t('h.res.w')} ${esc(me.l || 0)}${t('h.res.l')} ${esc(me.d || 0)}${t('h.res.d')})`,
        [avgP != null ? `<b>${avgP}</b> ${t('h.avgPts')}` : '', avgG ? `<b>${avgG}</b> ${t('h.avgGuesses')}` : '', bestTxt].filter(Boolean).join(' · '), streakTxt, seasonTxt];
   $('hHead').innerHTML = `<div class="prow"><h1>${rank ? `<span class="rk">#${rank}</span> ` : ''}${esc(me?.name || name)}${self && me ? ` <span class="you">${t('h.you')}</span>` : ''}</h1>${me ? rankBadge(rating, 'lg') + seasonBadges(me) : ''}${extra || ''}</div>`
-    + (me ? lines.filter(Boolean).map(l => `<div class="pline">${l}</div>`).join('') : `<div class="lbl">${t(state.loading ? 'lb.loading' : self ? 'who.out' : 'h.noPlayer')}</div>`);
+    + (me ? lines.filter(Boolean).map(l => `<div class="pline">${l}</div>`).join('') + achRow(me) : `<div class="lbl">${t(state.loading ? 'lb.loading' : self ? 'who.out' : 'h.noPlayer')}</div>`);
 
   // potjes + grafiek + details
   $('hCount').textContent = games.length ? t('h.count', { n: games.length }) : '';
@@ -75,6 +75,14 @@ export function renderHistory(state) {
   if (sel) sel = games.map(([g]) => g).find(g => g.id === sel.id && g.t === sel.t) || null;
   if (sel) { if (!timer) showGame(sel); }
   else $('hDetail').innerHTML = `<p class="empty">${t('h.pick')}</p>`;
+}
+
+/** Achievements: behaald in kleur, de rest grijs; hover of tik voor uitleg. */
+function achRow(me) {
+  const got = me.ach || {}, n = ACH.filter(a => got[a.id]).length;
+  return `<div class="achs"><span class="lbl">${esc(t('ach.title'))} ${n}/${ACH.length}</span>${ACH.map(a => {
+    const tip = `${a[lang][0]}: ${a[lang][1]}${got[a.id] ? ' · ' + when(got[a.id]) : ''}`;
+    return `<span class="ach${got[a.id] ? ' on' : ''}" title="${esc(tip)}" tabindex="0" aria-label="${esc(tip)}">${a.icon}</span>`; }).join('')}</div>`;
 }
 
 function gameRow(g, i) {

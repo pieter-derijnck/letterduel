@@ -20,7 +20,7 @@
  *   solos/{id}                    solo-potje
  *   secrets/{id}                  het geheime woord (nooit leesbaar voor spelers)
  */
-import { DUEL_MS, START_RATING, evalGuess, points, eloDelta, soloDelta, streakBonus, seasonBonus, seasonId, dayId } from './logic.js';
+import { DUEL_MS, START_RATING, evalGuess, points, eloDelta, soloDelta, streakBonus, seasonBonus, seasonId, dayId, newAch } from './logic.js';
 import { newId, parentOf } from '../api/query.js';
 
 export const QUEUE_MS = 60000;        // hoe lang een plek in de wachtrij geldig is zonder vernieuwen
@@ -120,6 +120,8 @@ export function createEngine({ store, words, now = Date.now }) {
       if (m.mode === 'ranked') { entry.d = delta[u]; entry.e = pl.elo; if (bonus[u]) entry.b = bonus[u]; if (sbonus[u]) entry.sb = sbonus[u]; }
       addHistory(u, entry, m.mode === 'ranked' ? 'elo' : null, pl.elo - (delta[u] || 0), pl.elo);
     });
+    m.players.forEach((u, i) => { const o = m.players[1 - i], my = m.elo?.[u], op = m.elo?.[o];
+      award(u, { k: m.mode === 'ranked' ? 'r' : 'p', solved: !!ps[i].solved, n: ps[i].n, ms: ps[i].ms, win: res[u] > res[o], my, opp: op }); });
     put('matches/' + mid, { ...m, status: 'done', res, ...(m.mode === 'ranked' ? { delta, bonus, sbonus } : {}), word, doneAt: t });
     put('secrets/' + mid, null);
   }
@@ -150,6 +152,7 @@ export function createEngine({ store, words, now = Date.now }) {
       put('players/' + s.uid, { ...pl, solo: ns, seasonSoloGames: (pl.seasonSoloGames || 0) + 1, seasonSoloLosses: (pl.seasonSoloLosses || 0) + (solved ? 0 : 1), soloStreak: streak, soloBestStreak: Math.max(pl.soloBestStreak || 0, streak), soloGames: pl.soloGames + 1, soloWins: pl.soloWins + (solved ? 1 : 0), soloBest: Math.max(pl.soloBest || START_RATING, ns), ...(solved ? { soloBestMs: Math.min(pl.soloBestMs ?? Infinity, ms) } : {}) });
       addHistory(s.uid, { t, k: 's', id, w: word, wr: s.rating, d: ns - R, e: ns, ...(bonus ? { b: bonus } : {}), ...(sbonus ? { sb: sbonus } : {}), me: { g: s.guesses || [], p: s.rows, ts: s.ts || [], s: solved, ms } }, 'solo', R, ns);
     }
+    if (pl) award(s.uid, { k: 's', solved, n: s.n, ms });
     const done = { ...s, status: 'done', done: true, solved, ms, delta, bonus, sbonus, streak, before: R, word };
     put('solos/' + id, done);
     put('secrets/' + id, null);
@@ -360,6 +363,14 @@ export function createEngine({ store, words, now = Date.now }) {
   };
 
   /** Klok: duels waarvan de tijd om is afsluiten. Roep dit regelmatig aan. */
+  /* ---------- achievements: player.ach = { id: tijdstip } ---------- */
+  function award(uid, e) {
+    const pl = get('players/' + uid); if (!pl) return [];
+    const ids = newAch(pl, e);
+    if (ids.length) { const t = now(); put('players/' + uid, { ...pl, ach: { ...(pl.ach || {}), ...Object.fromEntries(ids.map(id => [id, t])) } }); }
+    return ids;
+  }
+
   /* ---------- woord van de dag ---------- */
   // daily/{datum} = { date, results: { uid: { name, n, ms, solved, rows, at } } } (leesbaar, alleen kleuren)
   // secrets/daily_{datum} = het woord, secrets/dplay_{uid} = je lopende poging (niet leesbaar)
@@ -370,6 +381,9 @@ export function createEngine({ store, words, now = Date.now }) {
     const res = { name: get('players/' + uid)?.name || p.name, n: p.rows.length, ms: solved ? (p.ts.at(-1) ?? ms) : ms, solved, rows: p.rows, at: t };
     put('daily/' + p.date, { ...doc, results: { ...doc.results, [uid]: res } });
     put(dPlay(uid), null);
+    const pl = get('players/' + uid);
+    if (pl) put('players/' + uid, { ...pl, dailyN: (pl.dailyN || 0) + 1 });
+    award(uid, { k: 'd', solved, n: res.n, ms: res.ms });
     return { done: true, solved, n: res.n, ms: res.ms, word: get('secrets/daily_' + p.date)?.word, date: p.date };
   }
 

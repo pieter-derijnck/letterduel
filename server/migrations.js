@@ -3,7 +3,7 @@
  * klaar zijn staan in secrets/migrations (niet leesbaar voor spelers), samen met
  * een back-up van wat er veranderd is, zodat het terug te zetten is.
  */
-import { START_RATING, eloDelta, soloDelta, streakBonus, seasonId } from '../public/js/game/logic.js';
+import { START_RATING, eloDelta, soloDelta, streakBonus, seasonId, newAch } from '../public/js/game/logic.js';
 
 const MIGRATIONS = [
   {
@@ -60,6 +60,11 @@ const MIGRATIONS = [
     // grafiek en potjes voor iedereen (alle potjes staan nog in matches/ en solos/).
     id: 'history-backfill-2026-12-16',
     run: replayFrom600,
+  },
+  {
+    // Achievements toekennen voor wat al gespeeld is (oude duels, solo's, woorden van de dag).
+    id: 'achievements-backfill-2026-12-16',
+    run: achievementsBackfill,
   },
 ];
 
@@ -136,6 +141,29 @@ export function replayFrom600({ get, put, entries }, t0 = Date.now()) {
   }
   put('seasons/current', { id: seasonId(t0), start: t0 });
   return { replayed: ev.length, after, backup };
+}
+
+export function achievementsBackfill({ get, put, entries }) {
+  const all = entries(), pls = new Map(all.filter(([p]) => /^players\/[^/]+$/.test(p)).map(([p, d]) => [p.split('/')[1], { ...d, ach: { ...(d.ach || {}) } }]));
+  const give = (uid, e, t) => { const p = pls.get(uid); if (!p) return; for (const id of newAch(p, e)) p.ach[id] = t; };
+  const dailyN = {};
+  for (const [path, m] of all) {
+    const s = path.split('/');
+    if (s.length !== 2) continue;
+    if (s[0] === 'matches' && m.status === 'done' && m.res && (m.mode === 'ranked' || m.mode === 'private')) {
+      m.players.forEach((u, i) => { const o = m.players[1 - i], p = get(`matches/${s[1]}/p/${u}`);
+        give(u, { k: m.mode === 'ranked' ? 'r' : 'p', solved: !!p?.solved, n: p?.n, ms: p?.ms, win: m.res[u] > m.res[o], my: m.elo?.[u], opp: m.elo?.[o] }, m.doneAt ?? m.createdAt); });
+    } else if (s[0] === 'solos' && m.status === 'done') give(m.uid, { k: 's', solved: !!m.solved, n: m.n, ms: m.ms }, (m.start ?? 0) + (m.ms ?? 0));
+    else if (s[0] === 'daily') for (const [u, r] of Object.entries(m.results || {})) { dailyN[u] = (dailyN[u] || 0) + 1; give(u, { k: 'd', solved: r.solved, n: r.n, ms: r.ms }, r.at); }
+  }
+  const after = {};
+  for (const [uid, p] of pls) {
+    if (dailyN[uid]) p.dailyN = dailyN[uid];
+    give(uid, null, Date.now());
+    put('players/' + uid, p);
+    after[uid] = { name: p.name, ach: Object.keys(p.ach) };
+  }
+  return { replayed: Object.keys(after).length, after };
 }
 
 export function runMigrations(store) {

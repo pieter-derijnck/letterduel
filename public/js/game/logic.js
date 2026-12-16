@@ -114,3 +114,24 @@ export function dayId(t) {
 }
 /** Volgorde van de daglijst: geraden eerst, dan minder pogingen, dan sneller. */
 export const dailyOrder = (a, b) => (b.solved - a.solved) || (a.solved ? a.n - b.n : 0) || a.ms - b.ms;
+
+/* ---------- achievements ---------- */
+// p = speler NA het potje, e = het potje: { k: 'r'|'p'|'s'|'d', solved, n, ms, win, my, opp }
+export const ACH = [
+  { id: 'first', icon: '🎉', nl: ['Eerste zege', 'Win je eerste ranked duel'], en: ['First win', 'Win your first ranked duel'], test: (p, e) => e?.k === 'r' && e.win },
+  { id: 'two', icon: '✌️', nl: ['Twee is genoeg', 'Raad een woord in 2 pogingen'], en: ['Two is enough', 'Solve a word in 2 guesses'], test: (p, e) => e?.solved && e.n === 2 },
+  { id: 'ace', icon: '🎯', nl: ['In één keer', 'Raad een woord in 1 poging'], en: ['Hole in one', 'Solve a word in 1 guess'], test: (p, e) => e?.solved && e.n === 1 },
+  { id: 'fast', icon: '⚡', nl: ['Bliksem', 'Raad een duelwoord in minder dan 15 s'], en: ['Lightning', 'Solve a duel word in under 15 s'], test: (p, e) => (e?.k === 'r' || e?.k === 'p') && e.solved && e.ms < 15000 },
+  { id: 'clutch', icon: '⏱️', nl: ['Op het nippertje', 'Raad een duelwoord in de laatste 10 s'], en: ['Clutch', 'Solve a duel word in the last 10 s'], test: (p, e) => (e?.k === 'r' || e?.k === 'p') && e.solved && e.ms > DUEL_MS - 10000 },
+  { id: 'giant', icon: '🗡️', nl: ['Reuzendoder', 'Versla iemand met 200+ ELO meer dan jij'], en: ['Giant slayer', 'Beat someone rated 200+ above you'], test: (p, e) => e?.k === 'r' && e.win && e.opp - e.my >= 200 },
+  { id: 'streak5', icon: '🔥', nl: ['On fire', '5 ranked duels op rij gewonnen'], en: ['On fire', 'Win 5 ranked duels in a row'], test: p => (p.bestStreak || 0) >= 5 },
+  { id: 'streak10', icon: '☄️', nl: ['Onstuitbaar', '10 ranked duels op rij gewonnen'], en: ['Unstoppable', 'Win 10 ranked duels in a row'], test: p => (p.bestStreak || 0) >= 10 },
+  { id: 'solo10', icon: '🧠', nl: ['Woordenboek', '10 solo-woorden op rij geraden'], en: ['Walking dictionary', 'Solve 10 solo words in a row'], test: p => (p.soloBestStreak || 0) >= 10 },
+  { id: 'duels50', icon: '⚔️', nl: ['Veteraan', 'Speel 50 ranked duels'], en: ['Veteran', 'Play 50 ranked duels'], test: p => (p.games || 0) >= 50 },
+  { id: 'solo100', icon: '📚', nl: ['Boekenwurm', 'Speel 100 solo-potjes'], en: ['Bookworm', 'Play 100 solo games'], test: p => (p.soloGames || 0) >= 100 },
+  { id: 'daily7', icon: '📅', nl: ['Dagelijkse kost', 'Speel 7 keer het woord van de dag'], en: ['Daily habit', 'Play the word of the day 7 times'], test: p => (p.dailyN || 0) >= 7 },
+  { id: 'hero', icon: '🦸', nl: ['Spellingsheld', 'Haal 1200 ELO of solo-ELO'], en: ['Spelling hero', 'Reach 1200 ELO or solo ELO'], test: p => Math.max(p.elo || 0, p.solo || 0) >= 1200 },
+  { id: 'aura', icon: '🧙', nl: ['Aura Word Wizard', 'Haal 2000 ELO of solo-ELO'], en: ['Aura Word Wizard', 'Reach 2000 ELO or solo ELO'], test: p => Math.max(p.elo || 0, p.solo || 0) >= 2000 },
+];
+/** Nieuwe achievements na een potje: [id, ...] die de speler nog niet had. */
+export const newAch = (p, e) => ACH.filter(a => !p.ach?.[a.id] && a.test(p, e)).map(a => a.id);
