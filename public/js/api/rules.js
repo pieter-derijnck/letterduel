@@ -42,7 +42,7 @@ export function canRead({ uid, path, getDoc }) {
   if (!uid) return 'niet ingelogd';
   const s = path.split('/');
   if (s[0] === 'secrets') return 'geheim';
-  if (s[0] === 'history') return s[1] === uid && s.length === 2 ? true : 'alleen je eigen geschiedenis';
+  if (s[0] === 'history') return s.length === 2 ? true : 'niet per collectie';
   if (s[0] === 'matches' && s.length >= 3 && s[2] === 'live') {
     if (s.length === 3) return 'niet per collectie';
     if (s[3] === uid) return true;

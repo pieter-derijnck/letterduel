@@ -24,8 +24,15 @@ export function setupHistory(getState) {
   });
 }
 
-/** state: { hist, me } */
-export function renderHistory({ hist, me }) {
+let curState = null; // huidige staat, voor het potje-venster
+/** state: { hist, me (spelerdoc van het profiel), self, uid, name, extra (knop-HTML) } */
+export function renderHistory(state) {
+  curState = state;
+  const { hist, me, self, name, extra } = state;
+  $('hHead').innerHTML = (self ? '' : `<a class="back" href="#ranglijst">${t('h.back')}</a>`)
+    + `<div class="prow"><h1>${esc(me?.name || name)}${self && me ? ` <span class="you">${t('h.you')}</span>` : ''}</h1>${extra || ''}</div>`
+    + (me ? `<div class="lbl">${esc(t('h.line', { e: me.elo, s: me.solo, g: me.games || 0, w: me.w || 0, l: me.l || 0, d: me.d || 0 }))}</div>` : self ? '' : `<div class="lbl">${t('h.noPlayer')}</div>`);
+  const keep = document.querySelector('[data-i18n="h.keep"]'); if (keep) keep.textContent = t(self ? 'h.keep' : 'h.keepOther');
   const pts = (tab === 'r' ? hist?.elo : hist?.solo) || [];
   const cur = tab === 'r' ? me?.elo : me?.solo;
   const vals = pts.map(p => p[1]);
@@ -116,20 +123,22 @@ function boardHtml(b, label, sub, upto = Infinity) {
 function result(b) { return b.s ? t('h.inN', { n: b.p.length, s: sec(b.ms) }) : b.l ? t('res.quit') : t('res.notSolved'); }
 export function showGame(g) {
   const solo = g.k === 's';
-  const title = solo ? `${t('h.solo')} · ${(g.w || '?').toUpperCase()}` : `${t('h.vs')} ${g.on} · ${(g.w || '?').toUpperCase()}`;
+  const who = curState?.self === false ? (curState.me?.name || curState.name) : t('res.you');
+  const title = solo ? `${esc(t('h.solo'))} · ${esc((g.w || '?').toUpperCase())}` : `${esc(t('h.vs'))} <a href="#speler/${encodeURIComponent(g.o)}" data-close>${esc(g.on)}</a> · ${esc((g.w || '?').toUpperCase())}`;
   const head = solo
     ? `${t('solo.wordRating')} ${esc(g.wr)} · ${g.d != null ? sign(g.d) + ' solo-ELO' : ''}`
     : `${esc(g.r[0])} – ${esc(g.r[1])}${g.d != null ? ` · ${sign(g.d)} ELO` : ` · ${t('hist.private')}`}`;
   const draw = upto => {
-    $('hgBoards').innerHTML = boardHtml(g.me, t('res.you'), (solo ? '' : esc(g.r[0]) + ' · ') + result(g.me), upto)
+    $('hgBoards').innerHTML = boardHtml(g.me, who, (solo ? '' : esc(g.r[0]) + ' · ') + result(g.me), upto)
       + (solo ? '' : boardHtml(g.op, g.on, esc(g.r[1]) + ' · ' + result(g.op), upto));
   };
-  modal(`<div class="hgame"><h2>${esc(title)}</h2><div class="lbl">${head} · ${esc(when(g.t))}</div>
+  modal(`<div class="hgame"><h2>${title}</h2><div class="lbl">${head} · ${esc(when(g.t))}</div>
     <div id="hgBoards" class="hboards"></div>
     <div class="hgctl"><button class="ghost" id="hgPlay">▶ ${t('h.replay')}</button><span id="hgClock" class="lbl"></span></div>
     <button class="go" id="okBtn">${t('res.next')}</button></div>`);
   draw(Infinity);
   let timer = null;
+  $('modal').querySelectorAll('[data-close]').forEach(a => a.addEventListener('click', () => { stop(); closeModal(); }));
   const stop = () => { clearInterval(timer); timer = null; $('hgClock') && ($('hgClock').textContent = ''); };
   $('hgPlay').onclick = () => {
     if (timer) { stop(); draw(Infinity); return; }

@@ -101,7 +101,7 @@ test('spelmotor: duel van wachtrij tot ELO, woord blijft geheim', async () => {
   assert.deepEqual(ha.elo.map(x => x[1]), [1000, 1016]);
   assert.equal(docs.get('history/b').games[0].op.g[0], word);
   assert.equal(canRead({ uid: 'a', path: 'history/a', getDoc: store.get }), true);
-  assert.notEqual(canRead({ uid: 'b', path: 'history/a', getDoc: store.get }), true);
+  assert.equal(canRead({ uid: 'b', path: 'history/a', getDoc: store.get }), true, 'profielen zijn openbaar');
 });
 
 test('spelmotor: tijd op en solo', async () => {

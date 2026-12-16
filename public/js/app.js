@@ -18,6 +18,7 @@ let db = null, auth = null, mode = null, myId = null, me = null;
 let players = new Map(), matches = [], reqIn = [], reqOut = [], lobby = null;
 let searching = null, game = null, lbMode = 'elo';
 let unsubs = [], hist = null;
+let profileId = null, profUnsub = null, profHist = null, profPlayer = null; // bekeken spelersprofiel
 const handled = new Set();
 
 /* ---------- routing ---------- */
@@ -26,7 +27,31 @@ function show(v) {
   for (const s of ['spelen', 'ranglijst', 'geschiedenis', 'vrienden', 'game']) $('v-' + s).hidden = s !== v;
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
 }
-function route() { const h = location.hash.slice(1); show(['ranglijst', 'geschiedenis', 'vrienden'].includes(h) ? h : 'spelen'); }
+function route() {
+  const h = location.hash.slice(1);
+  if (h.startsWith('speler/')) { openProfile(decodeURIComponent(h.slice(7))); return show('geschiedenis'); }
+  if (h === 'geschiedenis') openProfile(null);
+  show(['ranglijst', 'geschiedenis', 'vrienden'].includes(h) ? h : 'spelen');
+}
+const profLink = id => '#speler/' + encodeURIComponent(id);
+/** Profiel van een speler openen (null = jezelf): grafiek, stats en potjes. */
+function openProfile(uid) {
+  if (uid === myId) uid = null;
+  if (uid === profileId && (uid === null || profUnsub)) return renderProfile();
+  profUnsub?.(); profUnsub = null; profHist = null; profPlayer = null; profileId = uid;
+  if (uid && db && myId) {
+    const a = db.doc('history/' + uid).onSnapshot(s => { if (profileId === uid) { profHist = s.exists ? s.data() : null; renderProfile(); } }, () => {});
+    const b = db.doc('players/' + uid).onSnapshot(s => { if (profileId === uid) { profPlayer = s.exists ? s.data() : null; renderProfile(); } }, () => {});
+    profUnsub = () => { a(); b(); };
+  }
+  renderProfile();
+}
+function profState() {
+  const self = !profileId;
+  const pl = self ? me : (profPlayer || players.get(profileId) || null);
+  return { self, uid: profileId || myId, hist: self ? hist : profHist, me: pl, name: pl?.name || t('player'), extra: self ? '' : friendBtn(profileId) };
+}
+function renderProfile() { renderHistory(profState()); }
 addEventListener('hashchange', route);
 route();
 
@@ -117,7 +142,8 @@ async function logout() {
   unsubs.forEach(u => u()); unsubs = [];
   await auth.logout();
   myId = me = hist = null; players = new Map(); matches = []; reqIn = []; reqOut = [];
-  renderMe(); renderLB(); renderFriends(); renderMatches(); renderHistory({ hist, me });
+  profUnsub?.(); profUnsub = null; profileId = null;
+  renderMe(); renderLB(); renderFriends(); renderMatches(); renderProfile();
   askLogin();
 }
 
@@ -142,7 +168,7 @@ function renderLB() {
   $('thR').textContent = key === 'elo' ? 'ELO' : 'Solo'; $('thG').textContent = key === 'elo' ? t('lb.wld') : t('lb.played');
   $('thA').textContent = key === 'elo' ? t('lb.avgPts') : ''; $('thP').textContent = key === 'elo' ? t('lb.avgGuesses') : '';
   $('lb').innerHTML = list.length
-    ? list.map(([id, p], i) => `<tr class="${id === myId ? 'me' : ''}"><td class="n">${i + 1}</td><td>${esc(p.name)}</td><td class="n">${esc(p[key])}</td><td class="n">${key === 'elo' ? `${esc(p.w)}-${esc(p.l)}-${esc(p.d)}` : esc(p.soloGames)}</td><td class="n">${key === 'elo' ? esc(avgPts(p) ?? '–') : ''}</td><td class="n">${key === 'elo' ? esc(avgGuesses(p) ?? '–') : ''}</td><td>${friendBtn(id)}</td></tr>`).join('')
+    ? list.map(([id, p], i) => `<tr class="${id === myId ? 'me' : ''}" data-prof="${esc(id)}"><td class="n">${i + 1}</td><td><a class="plink" href="${profLink(id)}">${esc(p.name)}</a></td><td class="n">${esc(p[key])}</td><td class="n">${key === 'elo' ? `${esc(p.w)}-${esc(p.l)}-${esc(p.d)}` : esc(p.soloGames)}</td><td class="n">${key === 'elo' ? esc(avgPts(p) ?? '–') : ''}</td><td class="n">${key === 'elo' ? esc(avgGuesses(p) ?? '–') : ''}</td><td>${friendBtn(id)}</td></tr>`).join('')
     : `<tr><td colspan="7" class="empty">${t('lb.empty')}</td></tr>`;
 }
 function relation(id) {
@@ -161,18 +187,18 @@ function friendBtn(id) {
 const friendIds = () => [...reqOut.filter(r => r.status === 'accepted').map(r => r.to), ...reqIn.filter(r => r.status === 'accepted').map(r => r.from)];
 function renderFriends() {
   const fr = friendIds();
-  const item = id => { const p = players.get(id) || {}; return `<div class="item"><span class="nm">${esc(p.name || t('player'))}</span><span class="meta">${esc(p.elo ?? START_RATING)} ELO · solo ${esc(p.solo ?? START_RATING)}</span><button class="go" data-ch="${esc(id)}">${t('fr.challenge')}</button><button class="ghost" data-rm="${esc(id)}" aria-label="${t('fr.remove')}">✕</button></div>`; };
+  const item = id => { const p = players.get(id) || {}; return `<div class="item"><a class="nm plink" href="${profLink(id)}">${esc(p.name || t('player'))}</a><span class="meta">${esc(p.elo ?? START_RATING)} ELO · solo ${esc(p.solo ?? START_RATING)}</span><button class="go" data-ch="${esc(id)}">${t('fr.challenge')}</button><button class="ghost" data-rm="${esc(id)}" aria-label="${t('fr.remove')}">✕</button></div>`; };
   $('friends').innerHTML = fr.length ? fr.map(item).join('') : `<p class="empty">${t('fr.none')}</p>`;
   $('friendQuick').innerHTML = fr.slice(0, 3).map(id => `<div class="item"><span class="nm">${esc(pname(id))}</span><button class="go" data-ch="${esc(id)}">${t('fr.challenge')}</button></div>`).join('');
   const pend = reqIn.filter(r => r.status === 'pending');
   $('reqs').innerHTML = pend.length ? pend.map(r => `<div class="item"><span class="nm">${esc(pname(r.from))}</span><button class="go" data-acc="${esc(r.from)}">${t('fr.accept')}</button><button class="ghost" data-dec="${esc(r.from)}">${t('fr.decline')}</button></div>`).join('') : `<p class="empty">${t('fr.noReq')}</p>`;
   $('reqBadge').textContent = pend.length ? `(${pend.length})` : '';
-  renderSearch(); renderLB();
+  renderSearch(); renderLB(); if (profileId) renderProfile();
 }
 function renderSearch() {
   const q = $('search').value.trim().toLowerCase();
   const res = [...players.entries()].filter(([id, p]) => id !== myId && (!q || p.nameL?.includes(q))).slice(0, 12);
-  $('results').innerHTML = res.length ? res.map(([id, p]) => `<div class="item"><span class="nm">${esc(p.name)}</span><span class="meta">${esc(p.elo)} ELO</span>${friendBtn(id)}</div>`).join('') : `<p class="empty">${t('fr.noPlayers')}</p>`;
+  $('results').innerHTML = res.length ? res.map(([id, p]) => `<div class="item"><a class="nm plink" href="${profLink(id)}">${esc(p.name)}</a><span class="meta">${esc(p.elo)} ELO</span>${friendBtn(id)}</div>`).join('') : `<p class="empty">${t('fr.noPlayers')}</p>`;
 }
 $('search').oninput = renderSearch;
 
@@ -554,17 +580,18 @@ function soloResult(r) {
 /* ---------- sessie ---------- */
 function startSession(user) {
   myId = user.uid; me = null; renderMe();
+  setTimeout(() => { profileId = undefined; route(); }, 0);
   // Profiel aanmaken of bijwerken doet de spelmotor.
   db.game('hello').catch(err => { $('warn').hidden = false; $('warn').textContent = t('warn.profile') + errText(err); });
   unsubs.push(
     db.doc('players/' + myId).onSnapshot(s => {
-      if (s.exists) { me = s.data(); renderMe(); renderLB(); onMatches(); renderHistory({ hist, me }); }
+      if (s.exists) { me = s.data(); renderMe(); renderLB(); onMatches(); renderProfile(); }
     }, () => {}),
     db.collection('players').orderBy('elo', 'desc').limit(500).onSnapshot(s => { players = new Map(s.docs.map(d => [d.id, d.data()])); renderLB(); renderFriends(); renderMatches(); }, () => {}),
     db.collection('requests').where('to', '==', myId).onSnapshot(s => { reqIn = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriends(); }, () => {}),
     db.collection('requests').where('from', '==', myId).onSnapshot(s => { reqOut = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriends(); }, () => {}),
     db.collection('matches').where('players', 'array-contains', myId).orderBy('createdAt', 'desc').limit(30).onSnapshot(s => { matches = s.docs.map(d => ({ id: d.id, ...d.data() })); onMatches(); }, () => {}),
-    db.doc('history/' + myId).onSnapshot(s => { hist = s.exists ? s.data() : null; renderHistory({ hist, me }); }, () => {}),
+    db.doc('history/' + myId).onSnapshot(s => { hist = s.exists ? s.data() : null; renderProfile(); }, () => {}),
     db.doc('lobby/ranked').onSnapshot(s => {
       lobby = s.exists ? s.data().waiting : null;
       if (!searching && !game) $('queueInfo').textContent = lobby && lobby.uid !== myId && Date.now() - lobby.at < 60000 ? t('q.lobby', { name: pname(lobby.uid) }) : '';
@@ -575,7 +602,7 @@ function startSession(user) {
 /* ---------- taal ---------- */
 document.querySelectorAll('[data-setlang]').forEach(b => { b.onclick = () => setLang(b.dataset.setlang); });
 onLangChange(() => {
-  renderMe(); renderLB(); renderFriends(); renderMatches(); renderHistory({ hist, me });
+  renderMe(); renderLB(); renderFriends(); renderMatches(); renderProfile();
   if (game) {
     setModeLabel(); setClockLbl(); spectateLabel(!!game.specLbl); renderMini(game.oppP ?? null);
     const kb = $('kb').querySelector('[data-k="enter"]'); if (kb) kb.textContent = t('kb.enter');
@@ -603,8 +630,12 @@ async function boot() {
   if (user) startSession(user); else { renderMe(); askLogin(); }
 }
 
+$('lb').addEventListener('click', e => {
+  if (e.target.closest('button,a')) return;
+  const tr = e.target.closest('[data-prof]'); if (tr) location.hash = profLink(tr.dataset.prof);
+});
 $('tDuel').onclick = () => { lbMode = 'elo'; $('tDuel').classList.add('on'); $('tSolo').classList.remove('on'); renderLB(); };
 $('tSolo').onclick = () => { lbMode = 'solo'; $('tSolo').classList.add('on'); $('tDuel').classList.remove('on'); renderLB(); };
 renderLB(); renderFriends(); renderMatches();
-setupHistory(() => ({ hist, me })); renderHistory({ hist, me });
+setupHistory(profState); renderProfile();
 boot();

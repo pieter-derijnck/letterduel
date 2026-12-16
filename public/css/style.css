@@ -169,3 +169,14 @@ a.logo{color:inherit;text-decoration:none}
 .hb-t{color:var(--mute);font-size:12px;min-width:44px}
 .hgctl{display:flex;align-items:center;gap:12px}
 .hgame{display:grid;gap:14px}.hgame h2{margin:0}
+/* spelersprofiel */
+.phead{margin-bottom:12px}
+.phead .back{color:var(--mute);text-decoration:none;font-size:14px}
+.phead .prow{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.phead h1{margin:6px 0 2px}
+.phead .you{font:500 14px Rubik,system-ui,sans-serif;color:var(--mute);vertical-align:middle}
+a.plink{color:inherit;text-decoration:none}
+a.plink:hover{text-decoration:underline}
+#lb tr[data-prof]{cursor:pointer}
+#lb tr[data-prof]:hover td{background:var(--panel)}
+.hgame h2 a{color:inherit}
