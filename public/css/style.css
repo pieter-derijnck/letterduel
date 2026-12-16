@@ -240,3 +240,10 @@ main:has(#v-ranglijst:not([hidden])){max-width:1500px}
 .lbrow,.mrow{transition:background-color .12s}
 @media (prefers-reduced-motion:reduce){.lbmain.fade,.hgame{animation:none}}
 #warn button{margin-left:10px;min-height:32px}
+/* Profiel als eigen pagina: geen ranglijstkolom, volle breedte */
+.ptabs{display:none}
+.profPage .ptabs{display:flex;margin-bottom:10px}
+.profPage .lbside{display:none}
+.profPage .lbwrap{grid-template-columns:1fr}
+.profPage .lbmain{max-width:1240px;margin:0 auto;width:100%}
+.mystats{min-height:38px}

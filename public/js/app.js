@@ -24,11 +24,12 @@ const handled = new Set();
 /* ---------- routing ---------- */
 function show(v) {
   if (game && v !== 'game') return;
-  // Ranglijst en profiel delen één pagina: links de ranglijst, rechts het profiel.
+  // Ranglijst: links de lijst, rechts het profiel van wie je aanklikt.
+  // Profiel ('geschiedenis'): hetzelfde profielpaneel, maar alleen jij en over de volle breedte.
   const page = v === 'geschiedenis' ? 'ranglijst' : v;
   for (const s of ['spelen', 'ranglijst', 'vrienden', 'game']) $('v-' + s).hidden = s !== page;
-  const nav = page === 'ranglijst' ? (profileId ? 'ranglijst' : v) : v;
-  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === nav));
+  $('v-ranglijst').classList.toggle('profPage', v === 'geschiedenis');
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
 }
 function route() {
   const h = location.hash.slice(1);
@@ -657,8 +658,14 @@ async function boot() {
 }
 
 $('lbSearch').oninput = renderLB;
-$('tDuel').onclick = () => { lbMode = 'elo'; $('tDuel').classList.add('on'); $('tSolo').classList.remove('on'); renderLB(); renderProfile(); };
-$('tSolo').onclick = () => { lbMode = 'solo'; $('tSolo').classList.add('on'); $('tDuel').classList.remove('on'); renderLB(); renderProfile(); };
+function setMode(m) {
+  lbMode = m;
+  for (const [id, on] of [['tDuel', m === 'elo'], ['tSolo', m === 'solo'], ['pDuel', m === 'elo'], ['pSolo', m === 'solo']]) $(id).classList.toggle('on', on);
+  renderLB(); renderProfile();
+}
+$('tDuel').onclick = () => setMode('elo'); $('tSolo').onclick = () => setMode('solo');
+$('pDuel').onclick = () => setMode('elo'); $('pSolo').onclick = () => setMode('solo');
+$('myStats').onclick = () => { if (myId) location.hash = profLink(myId); };
 renderLB(); renderFriends(); renderMatches();
 setupHistory(profState);
 route(); renderProfile();
