@@ -117,3 +117,19 @@ footer a{color:var(--mute)}
 #clockLbl:empty{display:none}
 /* Opgeven-knop onzichtbaar maar met behoud van plek, zodat de klok in het midden blijft */
 #quitBtn[hidden]{display:inline-block!important;visibility:hidden}
+/* taalkeuze */
+.hdrR{display:flex;align-items:center;gap:12px}
+.langs{display:flex;border:2px solid var(--line);border-radius:10px;overflow:hidden}
+.langs button{background:none;border:0;min-height:30px;color:var(--mute);font:600 12px Rubik,system-ui,sans-serif;padding:5px 9px;cursor:pointer;border-radius:0}
+.langs button.on{background:var(--acc);color:#fff}
+/* uitleg punten en ELO */
+.card p.how{margin-top:-4px;font-size:14px}
+.card p.how a{color:var(--mute)}
+.modal:has(.explain){width:min(640px,100%);max-height:calc(100vh - 32px);overflow:auto}
+.explain h2{margin:0 0 6px}.explain h3{margin:14px 0 4px;font-size:16px}
+.explain p{margin:6px 0;color:var(--mute);line-height:1.5}
+.explain .formula{background:var(--tile);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--ink);font-size:14px}
+.explain table.ex{border-collapse:collapse;font-size:14px;margin-top:4px}
+.explain table.ex td,.explain table.ex th{padding:4px 14px 4px 0;text-align:left}
+.explain table.ex .n{text-align:right}
+.modal .calc{font-size:12px;opacity:.85}

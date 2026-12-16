@@ -21,10 +21,13 @@ export function evalGuess(guess, answer) {
   return r.join('');
 }
 
+/** Opbouw van de punten bij een geraden woord: basis, pogingenbonus, tijdsbonus. */
+export const pointParts = p => ({ base: 1000, guess: (6 - p.n) * 200, time: Math.max(0, Math.round(1000 * (1 - p.ms / DUEL_MS))) });
+
 /** Punten in een duel: geraden = 1000 + 200 per bespaarde poging + tijdsbonus tot 1000. */
 export function points(p) {
   if (!p) return 0;
-  if (p.solved) return 1000 + (6 - p.n) * 200 + Math.max(0, Math.round(1000 * (1 - p.ms / DUEL_MS)));
+  if (p.solved) { const q = pointParts(p); return q.base + q.guess + q.time; }
   let best = 0;
   for (const row of p.rows || []) {
     let s = 0;

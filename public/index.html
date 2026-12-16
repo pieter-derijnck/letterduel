@@ -31,22 +31,22 @@
 <header>
   <div class="logo" aria-label="Letterduel"><b>L</b><b>E</b><b>T</b><span style="margin-left:6px">TERDUEL</span></div>
   <nav>
-    <a href="#spelen" data-v="spelen">Spelen</a>
-    <a href="#ranglijst" data-v="ranglijst">Ranglijst</a>
-    <a href="#vrienden" data-v="vrienden">Vrienden <span id="reqBadge"></span></a>
+    <a href="#spelen" data-v="spelen" data-i18n="nav.play">Spelen</a>
+    <a href="#ranglijst" data-v="ranglijst" data-i18n="nav.leaderboard">Ranglijst</a>
+    <a href="#vrienden" data-v="vrienden"><span data-i18n="nav.friends">Vrienden</span> <span id="reqBadge"></span></a>
   </nav>
-  <div id="who">Verbinden…</div>
+  <div class="hdrR"><div id="who" data-i18n="who.connecting">Verbinden…</div><div class="langs" role="group" aria-label="Taal / Language"><button type="button" data-setlang="nl" title="Nederlands">NL</button><button type="button" data-setlang="en" title="English">EN</button></div></div>
 </header>
 <main>
   <div id="warn" class="banner" hidden></div>
-  <div id="modeTag" class="banner info" hidden>Lokale testmodus: geen server gevonden, dus alle data staat in deze browser. Open een tweede tabblad met een andere spelersnaam om een duel te testen. Start <code>npm start</code> voor de echte server.</div>
+  <div id="modeTag" class="banner info" hidden data-i18n-html="mode.local">Lokale testmodus: geen server gevonden, dus alle data staat in deze browser. Open een tweede tabblad met een andere spelersnaam om een duel te testen. Start <code>npm start</code> voor de echte server.</div>
   <div id="invites"></div>
 
   <section id="v-spelen">
     <div class="hero">
       <div>
-        <h1>Raad het woord sneller dan je tegenstander.</h1>
-        <p class="sub">Vijf letters, zes pogingen, drie minuten. Hetzelfde Engelse woord voor jullie allebei: wie het snelst en met de minste pogingen raadt, scoort de meeste punten en pakt de ELO.</p>
+        <h1 data-i18n="hero.title">Raad het woord sneller dan je tegenstander.</h1>
+        <p class="sub" data-i18n="hero.sub">Vijf letters, zes pogingen, drie minuten. Hetzelfde Engelse woord voor jullie allebei: wie het snelst en met de minste pogingen raadt, scoort de meeste punten en pakt de ELO.</p>
       </div>
       <div class="demo" aria-hidden="true">
         <div><span class="c0">c</span><span class="c1">r</span><span class="c1">a</span><span class="c0">n</span><span class="c1">e</span></div>
@@ -56,60 +56,62 @@
     </div>
     <div class="modes">
       <div class="card">
-        <h2>Ranked duel</h2>
+        <h2 data-i18n="card.ranked">Ranked duel</h2>
         <div class="big"><span id="myElo">1000</span><small>ELO</small></div>
-        <p id="duelStats">Nog geen duels gespeeld.</p>
+        <p id="duelStats" data-i18n="stats.noDuels">Nog geen duels gespeeld.</p>
+        <p class="how"><a href="#" data-explain="ranked" data-i18n="explain.ranked">Hoe werken punten en ELO?</a></p>
         <p id="queueInfo"></p>
         <div class="row">
-          <button class="go" id="findBtn">Zoek tegenstander</button>
-          <button class="ghost" id="cancelBtn" hidden>Stop zoeken</button>
+          <button class="go" id="findBtn" data-i18n="btn.find">Zoek tegenstander</button>
+          <button class="ghost" id="cancelBtn" hidden data-i18n="btn.stopFind">Stop zoeken</button>
         </div>
       </div>
       <div class="card">
-        <h2>Solo ladder</h2>
+        <h2 data-i18n="card.solo">Solo ladder</h2>
         <div class="big"><span id="mySolo">1000</span><small>solo-ELO</small></div>
-        <p id="soloStats">Speel tegen jezelf. Hoe hoger je rating, hoe moeilijker de woorden.</p>
-        <div class="row"><button class="go" id="soloBtn">Start solo</button></div>
+        <p id="soloStats" data-i18n="stats.noSolo">Speel tegen jezelf. Hoe hoger je rating, hoe moeilijker de woorden.</p>
+        <p class="how"><a href="#" data-explain="solo" data-i18n="explain.solo">Hoe werkt de solo-ELO?</a></p>
+        <div class="row"><button class="go" id="soloBtn" data-i18n="btn.solo">Start solo</button></div>
       </div>
       <div class="card">
-        <h2>Oefenen tegen de bot</h2>
-        <p>Een duel zoals online, tegen Letterbot. Telt niet mee voor je ELO. Je kan dit ook spelen terwijl je in de wachtrij voor ranked staat.</p>
+        <h2 data-i18n="card.bot">Oefenen tegen de bot</h2>
+        <p data-i18n="card.botText">Een duel zoals online, tegen Letterbot. Telt niet mee voor je ELO. Je kan dit ook spelen terwijl je in de wachtrij voor ranked staat.</p>
         <div class="row">
-          <button class="ghost" data-bot="easy">Makkelijk</button>
-          <button class="go" data-bot="normal">Normaal</button>
-          <button class="ghost" data-bot="hard">Moeilijk</button>
+          <button class="ghost" data-bot="easy" data-i18n="bot.easy">Makkelijk</button>
+          <button class="go" data-bot="normal" data-i18n="bot.normal">Normaal</button>
+          <button class="ghost" data-bot="hard" data-i18n="bot.hard">Moeilijk</button>
         </div>
       </div>
       <div class="card">
-        <h2>Privé duel</h2>
-        <p>Daag een vriend uit voor een potje zonder ELO. Voeg eerst vrienden toe via de ranglijst of zoekfunctie.</p>
+        <h2 data-i18n="card.private">Privé duel</h2>
+        <p data-i18n="card.privateText">Daag een vriend uit voor een potje zonder ELO. Voeg eerst vrienden toe via de ranglijst of zoekfunctie.</p>
         <div id="friendQuick" class="list"></div>
-        <div class="row"><a href="#vrienden"><button class="ghost">Naar vrienden</button></a></div>
+        <div class="row"><a href="#vrienden"><button class="ghost" data-i18n="btn.toFriends">Naar vrienden</button></a></div>
       </div>
     </div>
     <div id="outgoing" style="margin-top:16px"></div>
-    <h2 style="margin-top:32px">Recente duels</h2>
+    <h2 style="margin-top:32px" data-i18n="recent">Recente duels</h2>
     <div id="history" class="list"></div>
   </section>
 
   <section id="v-ranglijst" hidden>
-    <h1>Ranglijst</h1>
+    <h1 data-i18n="lb.title">Ranglijst</h1>
     <div class="tabs"><button id="tDuel" class="on">Duel</button><button id="tSolo">Solo</button></div>
-    <div class="scroll"><table><thead><tr><th class="n">#</th><th>Speler</th><th class="n" id="thR">ELO</th><th class="n" id="thG">W-V-G</th><th class="n" id="thA">Gem. punten</th><th class="n" id="thP">Gem. pogingen</th><th></th></tr></thead><tbody id="lb"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th class="n">#</th><th data-i18n="lb.player">Speler</th><th class="n" id="thR">ELO</th><th class="n" id="thG">W-V-G</th><th class="n" id="thA">Gem. punten</th><th class="n" id="thP">Gem. pogingen</th><th></th></tr></thead><tbody id="lb"></tbody></table></div>
   </section>
 
   <section id="v-vrienden" hidden>
-    <h1>Vrienden</h1>
+    <h1 data-i18n="fr.title">Vrienden</h1>
     <div class="cols">
       <div>
-        <h2>Spelers zoeken</h2>
-        <input id="search" placeholder="Zoek op spelersnaam" autocomplete="off">
+        <h2 data-i18n="fr.search">Spelers zoeken</h2>
+        <input id="search" placeholder="Zoek op spelersnaam" data-i18n-ph="fr.searchPh" autocomplete="off">
         <div id="results" class="list" style="margin-top:10px"></div>
-        <h2 style="margin-top:24px">Verzoeken</h2>
+        <h2 style="margin-top:24px" data-i18n="fr.requests">Verzoeken</h2>
         <div id="reqs" class="list"></div>
       </div>
       <div>
-        <h2>Je vrienden</h2>
+        <h2 data-i18n="fr.mine">Je vrienden</h2>
         <div id="friends" class="list"></div>
       </div>
     </div>
@@ -121,9 +123,9 @@
         <div class="hud">
           <div><div class="lbl" id="gMode">Ranked duel</div><div class="pts" id="gPts"></div></div>
           <div class="clockBox"><div id="clock">3:00</div><div class="lbl" id="clockLbl"></div></div>
-          <button class="ghost" id="quitBtn">Opgeven</button>
+          <button class="ghost" id="quitBtn" data-i18n="game.quit">Opgeven</button>
         </div>
-        <div id="gQueue" class="queue" hidden><span id="gQueueTxt"></span><button class="ghost" id="gQueueStop">Stop zoeken</button></div>
+        <div id="gQueue" class="queue" hidden><span id="gQueueTxt"></span><button class="ghost" id="gQueueStop" data-i18n="btn.stopFind">Stop zoeken</button></div>
         <div id="msg"></div>
         <div id="board"></div>
         <div id="kb"></div>
@@ -138,6 +140,7 @@
   </section>
 </main>
 <section class="about" id="over">
+  <div data-lang="en" lang="en">
   <h2>What is Letterduel?</h2>
   <p>Letterduel is a free <strong>ranked word game</strong> where two players race to guess the same <strong>5-letter English word</strong>. It plays like Wordle, but <strong>1v1 and head-to-head</strong>: you both get six guesses and three minutes. Green means the right letter in the right spot, yellow means the letter is in the word somewhere else. Whoever solves it faster and in fewer guesses scores the most points and wins ELO.</p>
   <ul>
@@ -147,11 +150,21 @@
     <li><strong>Private duels</strong> against friends, and live spectating of your opponent once you have finished.</li>
     <li>Fair play: the server is the referee, so the answer never reaches your browser before the duel ends.</li>
   </ul>
-  <h2 lang="nl">Wat is Letterduel?</h2>
-  <p lang="nl">Letterduel is een gratis <strong>ranked woordspel</strong> voor twee spelers: raad hetzelfde Engelse woord van vijf letters sneller dan je tegenstander. Net als Wordle, maar dan als <strong>1-tegen-1 duel</strong> met ELO-ranking, ranglijst, solomodus en een oefenbot.</p>
+  </div>
+  <div data-lang="nl" lang="nl" hidden>
+  <h2>Wat is Letterduel?</h2>
+  <p>Letterduel is een gratis <strong>ranked woordspel</strong> waarin twee spelers hetzelfde <strong>Engelse woord van vijf letters</strong> proberen te raden. Het speelt zoals Wordle, maar dan <strong>1-tegen-1</strong>: jullie krijgen allebei zes pogingen en drie minuten. Groen betekent de juiste letter op de juiste plek, geel betekent dat de letter ergens anders in het woord zit. Wie het snelst en met de minste pogingen raadt, scoort de meeste punten en wint ELO.</p>
+  <ul>
+    <li><strong>Ranked duels</strong> met een ELO-rating en een openbare ranglijst (gemiddelde score en gemiddeld aantal pogingen per speler).</li>
+    <li><strong>Solomodus</strong> waarin elk woord een eigen moeilijkheidsrating heeft.</li>
+    <li><strong>Oefenbot</strong> (makkelijk, normaal, moeilijk) die je kan spelen terwijl je in de wachtrij voor ranked staat.</li>
+    <li><strong>Privé duels</strong> tegen vrienden, en live meekijken bij je tegenstander zodra jij klaar bent.</li>
+    <li>Eerlijk spel: de server is de scheidsrechter, dus het antwoord komt pas in je browser als het duel voorbij is.</li>
+  </ul>
+  </div>
   <p class="fine">Letterduel is an independent game and is not affiliated with Wordle or The New York Times.</p>
 </section>
 <div id="overlay" hidden><div class="modal" id="modal"></div></div>
-<footer>Woordenlijsten: ENABLE (publiek domein) en <a href="https://en.wiktionary.org/">Wiktionary</a> via <a href="https://kaikki.org/">kaikki.org</a> (CC BY-SA 4.0); moeilijkheid op basis van <a href="https://github.com/hermitdave/FrequencyWords">FrequencyWords</a> van Hermit Dave (CC BY-SA 4.0). Letterduel is een eigen spel; de woorden zijn Engels.</footer>
+<footer data-i18n-html="footer">Woordenlijsten: ENABLE (publiek domein) en <a href="https://en.wiktionary.org/">Wiktionary</a> via <a href="https://kaikki.org/">kaikki.org</a> (CC BY-SA 4.0); moeilijkheid op basis van <a href="https://github.com/hermitdave/FrequencyWords">FrequencyWords</a> van Hermit Dave (CC BY-SA 4.0). Letterduel is een eigen spel; de woorden zijn Engels.</footer>
 </body>
 </html>

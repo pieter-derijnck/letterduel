@@ -16,6 +16,8 @@ wordle_game_ranked/
 │  ├─ data/words.json      ← woordenlijsten (geldige woorden + oplossingen)
 │  └─ js/
 │     ├─ app.js            ← UI, matchmaking, spelverloop
+│     ├─ i18n.js           ← vertalingen NL/EN (taal van de browser, of de NL/EN-knop)
+│     ├─ explain.js        ← uitleg punten en ELO (formules + voorbeelden)
 │     ├─ config.js         ← kies backend (auto / local / server) en API-adres
 │     ├─ game/logic.js     ← spelregels: kleuren, punten, ELO
 │     ├─ game/words.js     ← laadt words.json

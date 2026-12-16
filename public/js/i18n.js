@@ -1,0 +1,172 @@
+/**
+ * Vertalingen (Nederlands / Engels).
+ * Standaard volgt de taal je browser/computer (nl… → Nederlands, anders Engels);
+ * kies je zelf een taal, dan onthoudt de browser die keuze.
+ * In de HTML: data-i18n="sleutel" (tekst), data-i18n-html (met opmaak), data-i18n-ph (placeholder).
+ */
+const KEY = 'letterduel.lang';
+export const LANGS = ['nl', 'en'];
+
+const STR = {
+  nl: {
+    'nav.play': 'Spelen', 'nav.leaderboard': 'Ranglijst', 'nav.friends': 'Vrienden',
+    'who.connecting': 'Verbinden…', 'who.loading': 'Laden…', 'who.out': 'Niet ingelogd', 'who.local': '(lokaal)', 'who.logout': 'uitloggen',
+    'mode.local': 'Lokale testmodus: geen server gevonden, dus alle data staat in deze browser. Open een tweede tabblad met een andere spelersnaam om een duel te testen. Start <code>npm start</code> voor de echte server.',
+    'hero.title': 'Raad het woord sneller dan je tegenstander.',
+    'hero.sub': 'Vijf letters, zes pogingen, drie minuten. Hetzelfde Engelse woord voor jullie allebei: wie het snelst en met de minste pogingen raadt, scoort de meeste punten en pakt de ELO.',
+    'card.ranked': 'Ranked duel', 'card.solo': 'Solo ladder', 'card.bot': 'Oefenen tegen de bot', 'card.private': 'Privé duel',
+    'card.botText': 'Een duel zoals online, tegen Letterbot. Telt niet mee voor je ELO. Je kan dit ook spelen terwijl je in de wachtrij voor ranked staat.',
+    'card.privateText': 'Daag een vriend uit voor een potje zonder ELO. Voeg eerst vrienden toe via de ranglijst of zoekfunctie.',
+    'btn.find': 'Zoek tegenstander', 'btn.stopFind': 'Stop zoeken', 'btn.solo': 'Start solo', 'btn.toFriends': 'Naar vrienden',
+    'bot.easy': 'Makkelijk', 'bot.normal': 'Normaal', 'bot.hard': 'Moeilijk',
+    'recent': 'Recente duels',
+    'lb.title': 'Ranglijst', 'lb.player': 'Speler', 'lb.wld': 'W-V-G', 'lb.played': 'Gespeeld', 'lb.avgPts': 'Gem. punten', 'lb.avgGuesses': 'Gem. pogingen',
+    'lb.empty': 'Nog niemand op deze ranglijst. Speel een potje en sta bovenaan.',
+    'fr.title': 'Vrienden', 'fr.search': 'Spelers zoeken', 'fr.searchPh': 'Zoek op spelersnaam', 'fr.requests': 'Verzoeken', 'fr.mine': 'Je vrienden',
+    'fr.none': 'Nog geen vrienden. Zoek een speler en stuur een verzoek.', 'fr.noReq': 'Geen openstaande verzoeken.', 'fr.noPlayers': 'Geen spelers gevonden.',
+    'fr.challenge': 'Daag uit', 'fr.sent': 'Verzoek verstuurd', 'fr.accept': 'Accepteer', 'fr.add': '+ Vriend', 'fr.decline': 'Weiger', 'fr.remove': 'Verwijder vriend',
+    'player': 'Speler',
+    'game.quit': 'Opgeven', 'game.opp': 'Tegenstander', 'game.spectate': 'Live meekijken', 'game.guessing': 'Aan het raden',
+    'login.title': 'Inloggen', 'login.pick': 'Kies je spelersnaam',
+    'login.text': 'Log in of maak een account. Je naam zien anderen op de ranglijst.',
+    'login.localText': 'Lokale testmodus: je data blijft in deze browser. Open een tweede tabblad met een andere naam om tegen jezelf te duelleren.',
+    'login.name': 'Spelersnaam', 'login.pw': 'Wachtwoord (min. 6 tekens)', 'login.go': 'Inloggen', 'login.play': 'Spelen', 'login.register': 'Account maken', 'login.or': 'of',
+    'login.badName': 'Gebruik 3 tot 16 letters, cijfers of _.', 'login.shortPw': 'Wachtwoord moet minstens 6 tekens zijn.',
+    'login.taken': 'Die naam is al bezet.', 'login.bad': 'Naam of wachtwoord klopt niet.',
+    'login.googleFail': 'Inloggen met Google lukte niet: ', 'login.googleText': 'Je bent ingelogd met Google. Deze naam zien anderen op de ranglijst; je e-mailadres niet.',
+    'login.googleExpired': 'Google-login verlopen, probeer opnieuw.', 'login.googleDown': 'Google niet bereikbaar',
+    'err.generic': 'Dat lukte niet: ', 'err.unknown': 'fout',
+    'stats.duels': '{n} duels · {w} gewonnen, {l} verloren, {d} gelijk', 'stats.avg': ' · gem. {p} punten', 'stats.avgG': ', {g} pogingen',
+    'stats.noDuels': 'Nog geen duels gespeeld.',
+    'stats.solo': '{n} solo-potjes · {w} geraden · hoogste {b}', 'stats.noSolo': 'Speel tegen jezelf. Hoe hoger je rating, hoe moeilijker de woorden.',
+    'inv.challenges': '{name} daagt je uit voor een privé duel.', 'inv.play': 'Spelen', 'inv.no': 'Nee',
+    'inv.waiting': 'Wachten tot {name} je uitdaging aanneemt…', 'inv.cancel': 'Annuleer',
+    'hist.won': 'Gewonnen', 'hist.lost': 'Verloren', 'hist.draw': 'Gelijk', 'hist.vs': '{r} tegen {name}', 'hist.private': 'privé', 'hist.word': 'woord',
+    'hist.none': 'Nog geen duels. Zoek een tegenstander of daag een vriend uit.',
+    'q.searching': 'Zoeken…', 'q.found': 'Tegenstander gevonden!', 'q.inQueue': 'Je staat in de wachtrij voor ranked. Vindt het spel iemand, dan stopt dit botduel.',
+    'q.left': 'Zoeken naar een tegenstander… nog {t}', 'q.fail': 'Zoeken lukte niet, probeer opnieuw.',
+    'q.nobody': 'Niemand gevonden. Probeer het zo nog eens, of daag een vriend uit.', 'q.botStopped': 'Tegenstander gevonden! Het botduel is gestopt.',
+    'q.lobby': '{name} zoekt nu een tegenstander!',
+    'res.noElo': 'Privé duel, geen ELO.', 'res.won': 'Gewonnen!', 'res.lost': 'Verloren', 'res.draw': 'Gelijkspel',
+    'res.line': '{n} pogingen · {s} s', 'res.quit': 'opgegeven', 'res.notSolved': 'niet geraden',
+    'res.word': 'Het woord was', 'res.you': 'Jij', 'res.next': 'Verder', 'res.bot': 'Botduel ({lvl}), geen ELO.',
+    'kb.enter': 'Enter', 'kb.back': 'Wissen',
+    'g.solo': 'Solo · woordrating {r}', 'g.ranked': 'Ranked duel', 'g.bot': 'Botduel · {lvl}', 'g.private': 'Privé duel',
+    'g.ready': 'Klaar…', 'g.go': 'Gaan!', 'g.late': 'Te laat begonnen: dit duel telt als opgegeven. Wachten op de uitslag…',
+    'g.solvedIn': 'Geraden in {n} · {p} pnt', 'g.quitShort': 'Opgegeven', 'g.notSolved': 'Niet geraden', 'g.tries': '{n} pogingen',
+    'g.need5': 'Vijf letters nodig', 'g.invalid': 'Geen geldig woord',
+    'g.points': '{p} punten', 'g.timeUpLbl': 'Tijd is op', 'g.youSolved': 'Jij: geraden in ', 'g.youQuit': 'Jij: opgegeven na ', 'g.youDone': 'Jij: klaar na ', 'g.stillOn': ' · duel loopt nog',
+    'g.waitSolved': 'Geraden! Wachten op je tegenstander…', 'g.waitQuit': 'Opgegeven. Wachten op je tegenstander…', 'g.waitTime': 'De tijd is op. Wachten op de uitslag…', 'g.waitDone': 'Klaar. Wachten op je tegenstander…',
+    'lost.title': 'Duel weggevallen', 'lost.text': 'De server is herstart en kent dit duel niet meer, dus je tegenstander ziet je zetten niet. Dit duel telt niet mee voor je ELO.', 'lost.back': 'Terug',
+    'quit.title': 'Opgeven?', 'quit.solo': 'Dit telt als niet geraden.', 'quit.duel': 'Je tegenstander speelt verder; jij krijgt punten voor je beste rij.', 'quit.yes': 'Opgeven', 'quit.no': 'Verder spelen',
+    'solo.hint': 'Raad het woord. Je tijd telt een beetje mee.', 'solo.fail': 'Solo starten lukte niet: ',
+    'solo.solvedIn': 'Geraden in {n}', 'solo.notSolved': 'Niet geraden', 'solo.wordRating': 'woordrating', 'solo.again': 'Nog een', 'solo.done': 'Klaar',
+    'warn.profile': 'Profiel laden lukte niet: ', 'warn.words': 'De woordenlijst kon niet geladen worden. Open het spel via een webserver (Live Server of npm start), niet als los bestand.',
+    'footer': 'Woordenlijsten: ENABLE (publiek domein) en <a href="https://en.wiktionary.org/">Wiktionary</a> via <a href="https://kaikki.org/">kaikki.org</a> (CC BY-SA 4.0); moeilijkheid op basis van <a href="https://github.com/hermitdave/FrequencyWords">FrequencyWords</a> van Hermit Dave (CC BY-SA 4.0). Letterduel is een eigen spel; de woorden zijn Engels.',
+    'lang.label': 'Taal', 'explain.ranked': 'Hoe werken punten en ELO?', 'explain.solo': 'Hoe werkt de solo-ELO?',
+  },
+  en: {
+    'nav.play': 'Play', 'nav.leaderboard': 'Leaderboard', 'nav.friends': 'Friends',
+    'who.connecting': 'Connecting…', 'who.loading': 'Loading…', 'who.out': 'Not logged in', 'who.local': '(local)', 'who.logout': 'log out',
+    'mode.local': 'Local test mode: no server found, so all data lives in this browser. Open a second tab with another player name to test a duel. Run <code>npm start</code> for the real server.',
+    'hero.title': 'Guess the word faster than your opponent.',
+    'hero.sub': 'Five letters, six guesses, three minutes. The same English word for both of you: whoever solves it fastest and in the fewest guesses scores the most points and takes the ELO.',
+    'card.ranked': 'Ranked duel', 'card.solo': 'Solo ladder', 'card.bot': 'Practice against the bot', 'card.private': 'Private duel',
+    'card.botText': 'A duel just like online, against Letterbot. Does not count for your ELO. You can also play this while you wait in the ranked queue.',
+    'card.privateText': 'Challenge a friend to a game without ELO. Add friends first via the leaderboard or search.',
+    'btn.find': 'Find opponent', 'btn.stopFind': 'Stop searching', 'btn.solo': 'Start solo', 'btn.toFriends': 'Go to friends',
+    'bot.easy': 'Easy', 'bot.normal': 'Normal', 'bot.hard': 'Hard',
+    'recent': 'Recent duels',
+    'lb.title': 'Leaderboard', 'lb.player': 'Player', 'lb.wld': 'W-L-D', 'lb.played': 'Played', 'lb.avgPts': 'Avg. points', 'lb.avgGuesses': 'Avg. guesses',
+    'lb.empty': 'Nobody on this leaderboard yet. Play a game and take the top spot.',
+    'fr.title': 'Friends', 'fr.search': 'Find players', 'fr.searchPh': 'Search by player name', 'fr.requests': 'Requests', 'fr.mine': 'Your friends',
+    'fr.none': 'No friends yet. Find a player and send a request.', 'fr.noReq': 'No open requests.', 'fr.noPlayers': 'No players found.',
+    'fr.challenge': 'Challenge', 'fr.sent': 'Request sent', 'fr.accept': 'Accept', 'fr.add': '+ Friend', 'fr.decline': 'Decline', 'fr.remove': 'Remove friend',
+    'player': 'Player',
+    'game.quit': 'Give up', 'game.opp': 'Opponent', 'game.spectate': 'Watching live', 'game.guessing': 'Guessing',
+    'login.title': 'Log in', 'login.pick': 'Choose your player name',
+    'login.text': 'Log in or create an account. Other players see your name on the leaderboard.',
+    'login.localText': 'Local test mode: your data stays in this browser. Open a second tab with another name to duel yourself.',
+    'login.name': 'Player name', 'login.pw': 'Password (min. 6 characters)', 'login.go': 'Log in', 'login.play': 'Play', 'login.register': 'Create account', 'login.or': 'or',
+    'login.badName': 'Use 3 to 16 letters, digits or _.', 'login.shortPw': 'Password must be at least 6 characters.',
+    'login.taken': 'That name is already taken.', 'login.bad': 'Wrong name or password.',
+    'login.googleFail': 'Google sign-in failed: ', 'login.googleText': 'You are signed in with Google. Other players see this name on the leaderboard, not your email address.',
+    'login.googleExpired': 'Google sign-in expired, please try again.', 'login.googleDown': 'Google unreachable',
+    'err.generic': 'That did not work: ', 'err.unknown': 'error',
+    'stats.duels': '{n} duels · {w} won, {l} lost, {d} drawn', 'stats.avg': ' · avg. {p} points', 'stats.avgG': ', {g} guesses',
+    'stats.noDuels': 'No duels played yet.',
+    'stats.solo': '{n} solo games · {w} solved · best {b}', 'stats.noSolo': 'Play on your own. The higher your rating, the harder the words.',
+    'inv.challenges': '{name} challenges you to a private duel.', 'inv.play': 'Play', 'inv.no': 'No',
+    'inv.waiting': 'Waiting for {name} to accept your challenge…', 'inv.cancel': 'Cancel',
+    'hist.won': 'Won', 'hist.lost': 'Lost', 'hist.draw': 'Draw', 'hist.vs': '{r} vs {name}', 'hist.private': 'private', 'hist.word': 'word',
+    'hist.none': 'No duels yet. Find an opponent or challenge a friend.',
+    'q.searching': 'Searching…', 'q.found': 'Opponent found!', 'q.inQueue': 'You are in the ranked queue. If a match is found, this bot duel stops.',
+    'q.left': 'Looking for an opponent… {t} left', 'q.fail': 'Searching failed, please try again.',
+    'q.nobody': 'Nobody found. Try again in a bit, or challenge a friend.', 'q.botStopped': 'Opponent found! The bot duel has stopped.',
+    'q.lobby': '{name} is looking for an opponent right now!',
+    'res.noElo': 'Private duel, no ELO.', 'res.won': 'You won!', 'res.lost': 'You lost', 'res.draw': 'Draw',
+    'res.line': '{n} guesses · {s} s', 'res.quit': 'gave up', 'res.notSolved': 'not solved',
+    'res.word': 'The word was', 'res.you': 'You', 'res.next': 'Continue', 'res.bot': 'Bot duel ({lvl}), no ELO.',
+    'kb.enter': 'Enter', 'kb.back': 'Delete',
+    'g.solo': 'Solo · word rating {r}', 'g.ranked': 'Ranked duel', 'g.bot': 'Bot duel · {lvl}', 'g.private': 'Private duel',
+    'g.ready': 'Ready…', 'g.go': 'Go!', 'g.late': 'Started too late: this duel counts as given up. Waiting for the result…',
+    'g.solvedIn': 'Solved in {n} · {p} pts', 'g.quitShort': 'Gave up', 'g.notSolved': 'Not solved', 'g.tries': '{n} guesses',
+    'g.need5': 'Five letters needed', 'g.invalid': 'Not a valid word',
+    'g.points': '{p} points', 'g.timeUpLbl': 'Time is up', 'g.youSolved': 'You: solved in ', 'g.youQuit': 'You: gave up after ', 'g.youDone': 'You: done after ', 'g.stillOn': ' · duel still running',
+    'g.waitSolved': 'Solved! Waiting for your opponent…', 'g.waitQuit': 'Gave up. Waiting for your opponent…', 'g.waitTime': 'Time is up. Waiting for the result…', 'g.waitDone': 'Done. Waiting for your opponent…',
+    'lost.title': 'Duel lost', 'lost.text': 'The server restarted and no longer knows this duel, so your opponent cannot see your moves. This duel does not count for your ELO.', 'lost.back': 'Back',
+    'quit.title': 'Give up?', 'quit.solo': 'This counts as not solved.', 'quit.duel': 'Your opponent keeps playing; you get points for your best row.', 'quit.yes': 'Give up', 'quit.no': 'Keep playing',
+    'solo.hint': 'Guess the word. Your time counts a little.', 'solo.fail': 'Could not start solo: ',
+    'solo.solvedIn': 'Solved in {n}', 'solo.notSolved': 'Not solved', 'solo.wordRating': 'word rating', 'solo.again': 'Another one', 'solo.done': 'Done',
+    'warn.profile': 'Could not load your profile: ', 'warn.words': 'The word list could not be loaded. Open the game through a web server (Live Server or npm start), not as a loose file.',
+    'footer': 'Word lists: ENABLE (public domain) and <a href="https://en.wiktionary.org/">Wiktionary</a> via <a href="https://kaikki.org/">kaikki.org</a> (CC BY-SA 4.0); difficulty based on <a href="https://github.com/hermitdave/FrequencyWords">FrequencyWords</a> by Hermit Dave (CC BY-SA 4.0). Letterduel is an independent game; the words are English.',
+    'lang.label': 'Language', 'explain.ranked': 'How do points and ELO work?', 'explain.solo': 'How does solo ELO work?',
+  },
+};
+
+function detect() {
+  try { const s = localStorage.getItem(KEY); if (LANGS.includes(s)) return s; } catch {}
+  const prefs = navigator.languages?.length ? navigator.languages : [navigator.language || ''];
+  return prefs.some(l => /^nl\b/i.test(l)) ? 'nl' : 'en';
+}
+
+export let lang = detect();
+
+/** Vertaal een sleutel; {naam} wordt vervangen door vars.naam. */
+export function t(key, vars) {
+  let s = STR[lang][key] ?? STR.nl[key] ?? key;
+  if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
+  return s;
+}
+
+/** Foutmelding van de server/spelmotor in de gekozen taal (op foutcode). */
+const ERR = {
+  nl: { not_found: 'duel niet gevonden', not_live: 'dit duel loopt niet', not_invite: 'deze uitdaging is niet meer open', done: 'je bent al klaar', not_started: 'eerst starten', unauthenticated: 'niet ingelogd', no_player: 'speler bestaat niet' },
+  en: { not_found: 'duel not found', not_live: 'this duel is not running', not_invite: 'this challenge is no longer open', done: 'you are already done', not_started: 'start first', unauthenticated: 'not logged in', no_player: 'player does not exist' },
+};
+export const errText = err => ERR[lang][err?.code] || err?.message || t('err.unknown');
+
+/** Getal met komma (NL) of punt (EN). */
+export const dec1 = x => lang === 'nl' ? x.toFixed(1).replace('.', ',') : x.toFixed(1);
+
+/** Vaste teksten in de HTML vertalen. */
+export function applyStatic(root = document) {
+  document.documentElement.lang = lang;
+  root.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  root.querySelectorAll('[data-i18n-html]').forEach(el => { el.innerHTML = t(el.dataset.i18nHtml); });
+  root.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+  root.querySelectorAll('[data-i18n-aria]').forEach(el => { el.setAttribute('aria-label', t(el.dataset.i18nAria)); });
+  // Uitlegblok onderaan: alleen de gekozen taal tonen.
+  root.querySelectorAll('.about [data-lang]').forEach(el => { el.hidden = el.dataset.lang !== lang; });
+  root.querySelectorAll('[data-setlang]').forEach(b => b.classList.toggle('on', b.dataset.setlang === lang));
+}
+
+const listeners = new Set();
+export const onLangChange = fn => listeners.add(fn);
+export function setLang(l) {
+  if (!LANGS.includes(l) || l === lang) return;
+  lang = l;
+  try { localStorage.setItem(KEY, l); } catch {}
+  applyStatic();
+  listeners.forEach(fn => fn(l));
+}
