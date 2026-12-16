@@ -289,7 +289,6 @@ async function onMatches() {
     const s = await pRef(m.id, myId).get().catch(() => null);
     // Al eerder begonnen (bv. pagina herladen): terug in hetzelfde duel, de klok loopt gewoon door.
     if (s?.exists) {
-      if (s.data().done) continue;
       if (game?.mode === 'bot') { closeModal(); endGame(); }
       if (!game) resumeDuel(m);
       continue;
@@ -397,8 +396,16 @@ async function resumeDuel(m) {
   const r = await db.game('resume', { mid: m.id }).catch(err => ({ err }));
   if (game !== g) return;
   if (r.err) { if (isLost(r.err)) return duelLost(r.err); return say(t('err.generic') + errText(r.err)); }
-  if (r.done) { g.done = true; $('quitBtn').hidden = true; say(t('g.waitDone')); startSpectate(); return; }
-  restoreBoard(r.guesses, r.rows);
+  restoreBoard(r.guesses || [], r.rows || []);
+  if (r.done) {
+    // Jij was al klaar: wachtscherm met je eindtijd, de klok van het duel loopt door, en meekijken.
+    begin(r.elapsed); g.live = false; g.done = true; g.ms = r.ms ?? r.elapsed; $('quitBtn').hidden = true;
+    const mine = { solved: r.solved, n: g.guesses.length, ms: Math.min(DUEL_MS, g.ms), rows: g.pats, ...(r.left ? { left: true } : {}) };
+    $('gPts').textContent = t('g.points', { p: points(mine) });
+    g.clockKind = r.solved ? 'solved' : r.left ? 'quit' : 'done'; setClockLbl();
+    say(r.solved ? t('g.waitSolved') : r.left ? t('g.waitQuit') : t('g.waitDone'));
+    startSpectate(); return;
+  }
   say(t('g.resumed')); begin(r.elapsed);
 }
 async function resumeSolo() {

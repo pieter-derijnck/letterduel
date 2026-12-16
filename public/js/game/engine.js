@@ -211,8 +211,10 @@ export function createEngine({ store, words, now = Date.now }) {
       liveMatch(uid, mid);
       const p = get(pPath(mid, uid));
       if (!p) return { started: false };
-      if (p.done) return { done: true };
-      return { rows: p.rows, guesses: get(livePath(mid, uid))?.guesses || [], elapsed: now() - p.start };
+      const base = { rows: p.rows, guesses: get(livePath(mid, uid))?.guesses || [], elapsed: now() - p.start };
+      // al klaar (geraden/opgegeven), maar de tegenstander speelt nog: terug naar het wachtscherm
+      if (p.done) return { ...base, done: true, solved: p.solved, ms: p.ms, ...(p.left ? { left: true } : {}) };
+      return base;
     },
     /** Een gok in een duel. Het antwoord geeft alleen het kleurpatroon terug. */
     guess({ uid, mid, word }) {
