@@ -143,9 +143,9 @@ a.logo{color:inherit;text-decoration:none}
 #hChart svg{display:block;width:100%;height:auto;touch-action:pan-y}
 #hChart .grid{stroke:var(--line);stroke-width:1}
 #hChart .ax{fill:var(--mute);font-size:13px;font-family:Rubik,system-ui,sans-serif}
-#hChart .ln{fill:none;stroke:var(--acc);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-#hChart .area{fill:var(--acc);opacity:.08}
-#hChart .last{fill:var(--acc);stroke:var(--panel);stroke-width:2}
+#hChart .ln{fill:none;stroke:url(#rkg);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+#hChart .area{fill:url(#rkg);opacity:.1}
+#hChart .last{stroke:var(--panel);stroke-width:2}
 #hChart .dot{fill:var(--acc);stroke:var(--panel);stroke-width:2}
 #hChart .xh{stroke:var(--mute);stroke-width:1;stroke-dasharray:3 3}
 #hChart .hit{fill:transparent;cursor:crosshair}
@@ -247,3 +247,15 @@ main:has(#v-ranglijst:not([hidden])){max-width:1500px}
 .profPage .lbwrap{grid-template-columns:1fr}
 .profPage .lbmain{max-width:1240px;margin:0 auto;width:100%}
 .mystats{min-height:38px}
+
+/* rangen: badge naast namen, zones in de grafiek */
+.rb{--rc:var(--mute);display:inline-block;vertical-align:middle;margin-left:8px;padding:1px 8px;border-radius:999px;border:1.5px solid var(--rc);color:var(--rc);background:color-mix(in srgb,var(--rc) 14%,transparent);font:600 12px/1.5 Rubik,sans-serif;white-space:nowrap;letter-spacing:.01em}
+.rb.sm{display:block;width:max-content;max-width:100%;overflow:hidden;text-overflow:ellipsis;margin:2px 0 0;font-size:11px;padding:0 7px;border-width:1px}
+.rb.lg{font-size:14px;padding:3px 12px;margin-left:0}
+#hChart .tier{opacity:.07}
+#hChart .tn{font:600 11px Rubik,sans-serif;opacity:.8;pointer-events:none;paint-order:stroke;stroke:var(--panel);stroke-width:3px}
+.fire{color:var(--near)}
+.mrow .dl i{font-style:normal;font-size:11px;margin-left:2px}
+.streakNote{color:var(--near);margin-top:-4px}
+.rankUp{display:flex;align-items:center;gap:4px;justify-content:center}
+.explain .rb{margin-left:0}

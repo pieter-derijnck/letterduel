@@ -188,3 +188,33 @@ test('herladen: duel en solo hervatten, zelfde klok en gokken', async () => {
   assert.equal(docs.get('players/a').soloGames, 1); assert.equal(docs.get('players/a').soloWins, 0);
   assert.ok(docs.get('players/a').solo < 1000);
 });
+
+test('rangen en winstreeks-bonus', async () => {
+  const { rankOf, streakBonus, soloDelta } = await import('../public/js/game/logic.js');
+  assert.equal(rankOf(0).id, 'dys'); assert.equal(rankOf(499).id, 'dys'); assert.equal(rankOf(500).id, 'soup');
+  assert.equal(rankOf(1000).id, 'juggle'); assert.equal(rankOf(2000).id, 'aura'); assert.equal(rankOf(2600).id, 'aura');
+  assert.deepEqual([1, 2, 3, 6, 20].map(streakBonus), [0, 1, 2, 5, 5]);
+  const { createEngine } = await import('../public/js/game/engine.js');
+  const docs = new Map(); let t = 0;
+  const store = { get: p => docs.get(p) ?? null, put: (p, d) => (d == null ? docs.delete(p) : docs.set(p, structuredClone(d))), entries: () => [...docs] };
+  const ANS = ['crane', 'ghost', 'plumb', 'brick', 'slate'];
+  const e = createEngine({ store, words: { VALID: new Set(ANS), ANS, wordRating: () => 1000 }, now: () => t });
+  const A = { uid: 'a', name: 'Anna' };
+  e.call(A, 'hello');
+  const deltas = [];
+  for (let i = 0; i < 4; i++) {
+    t += 60_000;
+    const before = docs.get('players/a').solo;
+    const s = e.call(A, 'soloStart'); t += 20_000;
+    const r = e.call(A, 'soloGuess', { id: s.id, word: docs.get('secrets/' + s.id).word });
+    const base = soloDelta({ rating: before, wordRating: s.rating ?? 1000, solved: true, guesses: 1, ms: 20_000 });
+    assert.equal(r.bonus, streakBonus(i + 1)); assert.equal(r.streak, i + 1); assert.equal(r.delta, base + r.bonus);
+    deltas.push(r.delta);
+  }
+  assert.equal(docs.get('players/a').soloStreak, 4);
+  // niet geraden: reeks terug naar 0, beste reeks blijft
+  t += 60_000; const s = e.call(A, 'soloStart');
+  for (const w of ['ghost', 'plumb', 'brick', 'slate', 'crane', 'ghost']) { if (docs.get('solos/' + s.id)?.status !== 'live') break; const word = docs.get('secrets/' + s.id)?.word; e.call(A, 'soloGuess', { id: s.id, word: w === word ? ANS.find(x => x !== word) : w }); }
+  const pl = docs.get('players/a');
+  assert.equal(pl.soloStreak, 0); assert.equal(pl.soloBestStreak, 4);
+});

@@ -5,6 +5,8 @@
  */
 import { $, esc } from './ui/dom.js';
 import { t, lang, dec1 } from './i18n.js';
+import { rankOf } from './game/logic.js';
+import { rankBadge, rankName, tiersIn } from './ranks.js';
 
 const locale = () => (lang === 'nl' ? 'nl-BE' : 'en-GB');
 const when = ts => new Date(ts).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -51,13 +53,15 @@ export function renderHistory(state) {
   const avgP = me?.games && me.ptsSum != null ? Math.round(me.ptsSum / me.games) : null;
   const avgG = me?.solvedN ? dec1(me.guessSum / me.solvedN) : null;
   const bestTxt = Number.isFinite(best) ? `<b>${sec(best)}</b> ${t('h.bestTime')}` : '';
+  const stk = solo ? [me?.soloStreak, me?.soloBestStreak] : [me?.streak, me?.bestStreak];
+  const streakTxt = [stk[0] ? `<b class="fire">${esc(t('rank.streak', { n: stk[0] }))}</b>` : '', stk[1] ? esc(t('rank.bestStreak', { n: stk[1] })) : ''].filter(Boolean).join(' · ');
   const lines = !me ? [] : solo
     ? [`<b class="big">${esc(me.solo)}</b> solo-ELO · <b>${esc(peak)}</b> ${t('h.peakElo')}`,
-       [`<b>${esc(me.soloGames || 0)}</b> ${t('h.soloGames')}`, `<b>${pc(me.soloWins || 0, me.soloGames)}</b> ${t('h.solvedW')}`, bestTxt].filter(Boolean).join(' · ')]
+       [`<b>${esc(me.soloGames || 0)}</b> ${t('h.soloGames')}`, `<b>${pc(me.soloWins || 0, me.soloGames)}</b> ${t('h.solvedW')}`, bestTxt].filter(Boolean).join(' · '), streakTxt]
     : [`<b class="big">${esc(me.elo)}</b> ELO · <b>${esc(peak)}</b> ${t('h.peakElo')}`,
        `<b>${pc(me.w || 0, me.games)}</b> ${t('h.winW')} · <b>${esc(me.games || 0)}</b> duels (${esc(me.w || 0)}${t('h.res.w')} ${esc(me.l || 0)}${t('h.res.l')} ${esc(me.d || 0)}${t('h.res.d')})`,
-       [avgP != null ? `<b>${avgP}</b> ${t('h.avgPts')}` : '', avgG ? `<b>${avgG}</b> ${t('h.avgGuesses')}` : '', bestTxt].filter(Boolean).join(' · ')];
-  $('hHead').innerHTML = `<div class="prow"><h1>${rank ? `<span class="rk">#${rank}</span> ` : ''}${esc(me?.name || name)}${self && me ? ` <span class="you">${t('h.you')}</span>` : ''}</h1>${extra || ''}</div>`
+       [avgP != null ? `<b>${avgP}</b> ${t('h.avgPts')}` : '', avgG ? `<b>${avgG}</b> ${t('h.avgGuesses')}` : '', bestTxt].filter(Boolean).join(' · '), streakTxt];
+  $('hHead').innerHTML = `<div class="prow"><h1>${rank ? `<span class="rk">#${rank}</span> ` : ''}${esc(me?.name || name)}${self && me ? ` <span class="you">${t('h.you')}</span>` : ''}</h1>${me ? rankBadge(rating, 'lg') : ''}${extra || ''}</div>`
     + (me ? lines.filter(Boolean).map(l => `<div class="pline">${l}</div>`).join('') : `<div class="lbl">${t(state.loading ? 'lb.loading' : self ? 'who.out' : 'h.noPlayer')}</div>`);
 
   // potjes + grafiek + details
@@ -75,7 +79,7 @@ function gameRow(g, i) {
   const res = solo ? (g.me.s ? 'w' : 'l') : g.r[0] > g.r[1] ? 'w' : g.r[0] < g.r[1] ? 'l' : 'd';
   const who = solo ? `${esc((g.w || '?').toUpperCase())} <span class="lbl">${esc(g.wr)}</span>` : `${esc(g.on)}${g.k === 'p' ? ` <span class="lbl">${t('hist.private')}</span>` : ''}`;
   const time = g.me.s ? `${g.me.p.length} · ${clock(g.me.ms)}` : g.me.l ? t('h.forfeit') : '—';
-  const d = g.d != null ? `<span class="dl ${g.d >= 0 ? 'up' : 'down'}">${sign(g.d)}</span>` : '<span class="dl"></span>';
+  const d = g.d != null ? `<span class="dl ${g.d >= 0 ? 'up' : 'down'}"${g.b ? ` title="${esc(t('rank.bonusShort', { b: g.b }))}"` : ''}>${sign(g.d)}${g.b ? '<i>🔥</i>' : ''}</span>` : '<span class="dl"></span>';
   const isSel = sel && g.id === sel.id && g.t === sel.t;
   return `<button class="mrow${isSel ? ' sel' : ''}" data-gi="${i}"><span class="who">${who}</span><span class="res ${res}">${t('h.R.' + res + (solo ? 's' : ''))}</span><span class="tm">${time}</span>${d}<span class="ago" title="${esc(when(g.t))}">${ago(g.t)}</span></button>`;
 }
@@ -102,11 +106,17 @@ function drawChart(pts) {
   for (let v = lo; v <= hi + 1e-9; v += step)
     svg += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${Math.round(v)}</text>`;
   svg += `<text class="ax" x="${L}" y="${H - 6}">${esc(t('h.agoN', { n }))}</text><text class="ax" x="${W - R}" y="${H - 6}" text-anchor="end">${esc(t('h.last'))}</text>`;
+  // rang-zones op de achtergrond en een lijn in de kleur van de rang op die hoogte
+  const tiers = tiersIn(lo, hi), off = v => ((y(v) - T) / (H - T - B)).toFixed(4);
+  svg += `<defs><linearGradient id="rkg" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${T}" y2="${H - B}">`
+    + tiers.map(z => `<stop offset="${off(z.top)}" stop-color="${z.r.color}"/><stop offset="${off(z.bottom)}" stop-color="${z.r.color}"/>`).join('') + '</linearGradient></defs>';
+  svg = svg.replace('<line class="grid"', tiers.map(z => `<rect class="tier" x="${L}" width="${W - L - R}" y="${y(z.top)}" height="${y(z.bottom) - y(z.top)}" fill="${z.r.color}"/>`
+    + (y(z.bottom) - y(z.top) >= 16 ? `<text class="tn" x="${L + 6}" y="${y(z.top) + 13}" fill="${z.r.color}">${esc(rankName(z.r))}</text>` : '')).join('') + '<line class="grid"');
   const pv = Math.max(...vals);
   svg += `<line class="peak" x1="${L}" x2="${W - R}" y1="${y(pv)}" y2="${y(pv)}"/><text class="pk" x="${W - R}" y="${y(pv) - 6}" text-anchor="end">${pv} · ${esc(t('h.peakElo'))}</text>`;
   const d = pts.map((p, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(p[1]).toFixed(1)).join(' ');
   svg += `<path class="area" d="${d} L${x(n)} ${H - B} L${x(0)} ${H - B} Z"/><path class="ln" d="${d}"/>`;
-  svg += `<circle class="last" cx="${x(n)}" cy="${y(pts[n][1])}" r="4.5"/>`;
+  svg += `<circle class="last" cx="${x(n)}" cy="${y(pts[n][1])}" r="4.5" fill="${rankOf(pts[n][1]).color}"/>`;
   svg += `<line class="xh" y1="${T}" y2="${H - B}" visibility="hidden"/><circle class="dot" r="5" visibility="hidden"/>`;
   svg += `<rect class="hit" x="${L}" y="0" width="${W - L - R}" height="${H}"/></svg>`;
   box.innerHTML = svg;
@@ -145,8 +155,8 @@ function showGame(g) {
   const opp = solo ? '' : `<a href="#speler/${encodeURIComponent(g.o)}">${esc(g.on)}</a>`;
   const title = `${esc((g.w || '?').toUpperCase())}${solo ? '' : ` <span class="vsl">${who} ${t('h.vs')} ${opp}</span>`}`;
   const head = solo
-    ? `${t('solo.wordRating')} ${esc(g.wr)}${g.d != null ? ' · ' + sign(g.d) + ' solo-ELO' : ''}`
-    : `${esc(g.r[0])} – ${esc(g.r[1])}${g.d != null ? ` · ${sign(g.d)} ELO` : ` · ${t('hist.private')}`}`;
+    ? `${t('solo.wordRating')} ${esc(g.wr)}${g.d != null ? ' · ' + sign(g.d) + ' solo-ELO' : ''}${g.b ? ' · ' + esc(t('rank.bonusShort', { b: g.b })) : ''}`
+    : `${esc(g.r[0])} – ${esc(g.r[1])}${g.d != null ? ` · ${sign(g.d)} ELO` : ` · ${t('hist.private')}`}${g.b ? ' · ' + esc(t('rank.bonusShort', { b: g.b })) : ''}`;
   $('hDetail').innerHTML = `<div class="hgame"><div class="dhead"><h2>${title}</h2><div class="lbl">${head} · ${esc(when(g.t))}</div></div>
     <div id="hgBoards" class="hboards"></div>
     <div class="hgctl"><button class="ghost" id="hgPlay">▶ ${t('h.replay')}</button><span id="hgClock" class="lbl"></span></div></div>`;

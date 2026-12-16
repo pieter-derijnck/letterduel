@@ -62,3 +62,24 @@ export function soloDelta({ rating, wordRating, solved, guesses, ms }) {
 /** Het duelwoord staat licht versleuteld in de database, zodat het niet meteen leesbaar is. */
 export const enc = w => [...w].map((c, i) => String.fromCharCode(97 + (c.charCodeAt(0) - 97 + 7 * (i + 3)) % 26)).join('');
 export const dec = w => [...w].map((c, i) => String.fromCharCode(97 + ((c.charCodeAt(0) - 97 - 7 * (i + 3)) % 26 + 26) % 26)).join('');
+
+/** Reeksbonus: vanaf de 2e winst (of geraden solo) op rij +1, oplopend tot +5. */
+export const STREAK_MAX_BONUS = 5;
+export const streakBonus = streak => Math.min(STREAK_MAX_BONUS, Math.max(0, streak - 1));
+
+/**
+ * Rangen op de ELO-ladder (start 1000). Namen: nl / en.
+ * color = kleur van badge en grafiek.
+ */
+export const RANKS = [
+  { min: -Infinity, id: 'dys',    nl: 'Dyslexie',          en: 'Dyslexic',          color: '#9a8c9e' },
+  { min: 500,       id: 'soup',   nl: 'Lettersoep',        en: 'Alphabet Soup',     color: '#c98b5a' },
+  { min: 800,       id: 'vowel',  nl: 'Klinkerklungel',    en: 'Vowel Fumbler',     color: '#c3ccd8' },
+  { min: 1000,      id: 'juggle', nl: 'Woordjongleur',     en: 'Word Juggler',      color: '#f0c94a' },
+  { min: 1200,      id: 'hero',   nl: 'Spellingsheld',     en: 'Spelling Hero',     color: '#3fd0a4' },
+  { min: 1400,      id: 'beast',  nl: 'Taalbeest',         en: 'Grammar Beast',     color: '#4aa8ff' },
+  { min: 1600,      id: 'smith',  nl: 'Woordsmid',         en: 'Wordsmith',         color: '#b57bff' },
+  { min: 1800,      id: 'legend', nl: 'Lexicon-legende',   en: 'Lexicon Legend',    color: '#ff6b9a' },
+  { min: 2000,      id: 'aura',   nl: 'Aura Word Wizard',  en: 'Aura Word Wizard',  color: '#ffe27a' },
+];
+export const rankOf = rating => { let r = RANKS[0]; for (const x of RANKS) if ((rating ?? START_RATING) >= x.min) r = x; return r; };

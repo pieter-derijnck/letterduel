@@ -2,7 +2,8 @@
  * Uitleg van punten en ELO, met de echte formules uit game/logic.js.
  * De voorbeelden worden met diezelfde functies berekend, dus ze kloppen altijd.
  */
-import { DUEL_MS, K_DUEL, K_SOLO, eloDelta, soloDelta, pointParts, points, SOLO_MIN_WIN, SOLO_MAX_LOSS } from './game/logic.js';
+import { DUEL_MS, K_DUEL, K_SOLO, eloDelta, soloDelta, pointParts, points, SOLO_MIN_WIN, SOLO_MAX_LOSS, RANKS, STREAK_MAX_BONUS, streakBonus } from './game/logic.js';
+import { rankBadge } from './ranks.js';
 import { lang } from './i18n.js';
 
 const nl = () => lang === 'nl';
@@ -76,4 +77,24 @@ function soloHtml() {
 <table class="ex"><tr><th>Guesses</th><th>Time</th><th class="n">ELO</th></tr>${rows}<tr><td colspan="2">not solved</td><td class="n">${sign(fail)}</td></tr></table>`;
 }
 
-export const explainHtml = kind => `<div class="explain">${kind === 'solo' ? soloHtml() : rankedHtml()}</div>`;
+/** Winstreeks-bonus en rangen: zelfde regels voor ranked en solo. */
+function streakRanksHtml(solo) {
+  const ex = [1, 2, 3, 4, 5, 6, 7].map(n => `${n} → +${streakBonus(n)}`).join(' · ');
+  const tiers = RANKS.map((r, i) => `<tr><td>${rankBadge(Math.max(0, r.min))}</td><td class="n">${i ? r.min : 0}${RANKS[i + 1] ? '–' + (RANKS[i + 1].min - 1) : '+'}</td></tr>`).join('');
+  return nl() ? `<h3>Winstreeks-bonus</h3>
+<p>${solo ? 'Woorden op rij geraden' : 'Ranked duels op rij gewonnen'} geven extra ELO bovenop de formule hierboven:</p>
+<p class="formula">bonus = min(<b>${STREAK_MAX_BONUS}</b>, reeks − 1)<br>${ex}</p>
+<p class="lbl">${solo ? 'Niet raden of opgeven zet je reeks terug op 0.' : 'Verlies zet je reeks terug op 0, gelijkspel laat hem staan.'}</p>
+<h3>Rangen</h3>
+<p>Je rang hangt alleen af van je ELO${solo ? ' (hier je solo-ELO)' : ''}:</p>
+<table class="ex ranks">${tiers}</table>`
+  : `<h3>Win streak bonus</h3>
+<p>${solo ? 'Words solved in a row' : 'Ranked duels won in a row'} give extra ELO on top of the formula above:</p>
+<p class="formula">bonus = min(<b>${STREAK_MAX_BONUS}</b>, streak − 1)<br>${ex}</p>
+<p class="lbl">${solo ? 'Failing or giving up resets your streak to 0.' : 'A loss resets your streak to 0, a draw keeps it.'}</p>
+<h3>Ranks</h3>
+<p>Your rank depends only on your ELO${solo ? ' (here your solo ELO)' : ''}:</p>
+<table class="ex ranks">${tiers}</table>`;
+}
+
+export const explainHtml = kind => `<div class="explain">${kind === 'solo' ? soloHtml() : rankedHtml()}${streakRanksHtml(kind === 'solo')}</div>`;
