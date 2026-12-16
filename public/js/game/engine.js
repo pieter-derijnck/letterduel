@@ -26,7 +26,9 @@ import { newId, parentOf } from '../api/query.js';
 export const QUEUE_MS = 60000;        // hoe lang een plek in de wachtrij geldig is zonder vernieuwen
 export const START_GRACE_MS = 45000;  // binnen deze tijd moet je aan een duel beginnen
 export const LATE_MS = 3000;          // speling op de duur (netwerkvertraging)
-export const SOLO_MAX_MS = 30 * 60000; // een verlaten solo-potje telt na 30 min als niet geraden
+export const SOLO_MAX_MS = 30 * 60000;
+export const HIST_GAMES = 50;   // bewaarde potjes per speler (met bord)
+export const HIST_POINTS = 500; // bewaarde punten voor de ELO-grafiek // een verlaten solo-potje telt na 30 min als niet geraden
 export const INVITE_MS = 600000;      // uitdagingen vervallen na 10 min
 
 export class GameError extends Error {
@@ -64,6 +66,20 @@ export function createEngine({ store, words, now = Date.now }) {
   const pPath = (mid, uid) => `matches/${mid}/p/${uid}`;
   const livePath = (mid, uid) => `matches/${mid}/live/${uid}`;
 
+  /* ---------- geschiedenis: laatste potjes + ELO-verloop per speler ---------- */
+  // history/{uid} = { games: [nieuwste eerst, max HIST_GAMES], elo: [[t, rating]], solo: [[t, rating]] }
+  function addHistory(uid, entry, graph, before, after) {
+    const h = get('history/' + uid) || { games: [], elo: [], solo: [] };
+    const out = { ...h, games: [entry, ...(h.games || [])].slice(0, HIST_GAMES) };
+    if (graph) {
+      let pts = h[graph] || [];
+      if (!pts.length) pts = [[entry.t - 1, before]]; // startpunt van de grafiek
+      out[graph] = [...pts, [entry.t, after]].slice(-HIST_POINTS);
+    }
+    put('history/' + uid, out);
+  }
+  const board = (p, lv) => ({ g: lv?.guesses || [], p: p?.rows || [], ts: p?.ts || [], s: !!p?.solved, ms: p?.ms ?? null, ...(p?.left ? { l: 1 } : {}) });
+
   /* ---------- duel afrekenen ---------- */
   function settle(mid) {
     const m = get('matches/' + mid);
@@ -87,8 +103,16 @@ export function createEngine({ store, words, now = Date.now }) {
         });
       }
     }
-    const word = get('secrets/' + mid)?.word;
-    put('matches/' + mid, { ...m, status: 'done', res, ...(m.mode === 'ranked' ? { delta } : {}), word, doneAt: now() });
+    const word = get('secrets/' + mid)?.word, t = now();
+    m.players.forEach((u, i) => {
+      const o = m.players[1 - i], pl = get('players/' + u);
+      if (!pl) return;
+      const entry = { t, k: m.mode === 'ranked' ? 'r' : 'p', id: mid, w: word, o, on: get('players/' + o)?.name || '?', r: [res[u], res[o]],
+        me: board(ps[i], get(livePath(mid, u))), op: board(ps[1 - i], get(livePath(mid, o))) };
+      if (m.mode === 'ranked') { entry.d = delta[u]; entry.e = pl.elo; }
+      addHistory(u, entry, m.mode === 'ranked' ? 'elo' : null, pl.elo - (delta[u] || 0), pl.elo);
+    });
+    put('matches/' + mid, { ...m, status: 'done', res, ...(m.mode === 'ranked' ? { delta } : {}), word, doneAt: t });
     put('secrets/' + mid, null);
   }
 
@@ -107,11 +131,12 @@ export function createEngine({ store, words, now = Date.now }) {
     const pl = get('players/' + s.uid);
     const R = pl?.solo ?? START_RATING;
     const delta = soloDelta({ rating: R, wordRating: s.rating, solved, guesses: s.n, ms });
+    const word = get('secrets/' + id)?.word;
     if (pl) {
       const ns = Math.max(100, R + delta);
       put('players/' + s.uid, { ...pl, solo: ns, soloGames: pl.soloGames + 1, soloWins: pl.soloWins + (solved ? 1 : 0), soloBest: Math.max(pl.soloBest || START_RATING, ns) });
+      addHistory(s.uid, { t, k: 's', id, w: word, wr: s.rating, d: ns - R, e: ns, me: { g: s.guesses || [], p: s.rows, ts: s.ts || [], s: solved, ms } }, 'solo', R, ns);
     }
-    const word = get('secrets/' + id)?.word;
     const done = { ...s, status: 'done', done: true, solved, ms, delta, word };
     put('solos/' + id, done);
     put('secrets/' + id, null);
@@ -191,7 +216,7 @@ export function createEngine({ store, words, now = Date.now }) {
       const pattern = evalGuess(word, get('secrets/' + mid).word);
       const solved = pattern === '22222', n = p.n + 1, done = solved || n === 6;
       // p (kleuren) is voor iedereen zichtbaar; de woorden zelf staan in live (afgeschermd)
-      put(pPath(mid, uid), { ...p, rows: [...p.rows, pattern], n, done, solved, ms: Math.min(DUEL_MS, el) });
+      put(pPath(mid, uid), { ...p, rows: [...p.rows, pattern], ts: [...(p.ts || []), Math.min(DUEL_MS, el)], n, done, solved, ms: Math.min(DUEL_MS, el) });
       put(livePath(mid, uid), { guesses: [...(get(livePath(mid, uid))?.guesses || []), word], cur: '' });
       if (done) settle(mid);
       return { pattern, n, done, solved };
@@ -238,7 +263,7 @@ export function createEngine({ store, words, now = Date.now }) {
       if (s.status !== 'live') fail('done', 'dit potje is al klaar');
       if (typeof word !== 'string' || !/^[a-z]{5}$/.test(word) || !VALID.has(word)) fail('invalid_word', 'geen geldig woord');
       const pattern = evalGuess(word, get('secrets/' + id).word);
-      const solved = pattern === '22222', next = { ...s, rows: [...s.rows, pattern], n: s.n + 1 };
+      const solved = pattern === '22222', next = { ...s, rows: [...s.rows, pattern], guesses: [...(s.guesses || []), word], ts: [...(s.ts || []), now() - s.start], n: s.n + 1 };
       if (solved || next.n === 6) return { pattern, ...finishSolo(id, next, solved) };
       put('solos/' + id, next);
       return { pattern, n: next.n, done: false };
@@ -286,4 +311,4 @@ export function createEngine({ store, words, now = Date.now }) {
 }
 
 /** Kan dit pad alleen door de spelmotor geschreven worden? */
-export const engineOnly = path => /^(players|lobby|matches|solos|secrets)(\/|$)/.test(path);
+export const engineOnly = path => /^(players|lobby|matches|solos|secrets|history)(\/|$)/.test(path);

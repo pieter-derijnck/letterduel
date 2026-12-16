@@ -93,6 +93,15 @@ test('spelmotor: duel van wachtrij tot ELO, woord blijft geheim', async () => {
   assert.equal(docs.get('players/a').elo, 1016);
   assert.ok(docs.get('players/a').ptsSum > 2000);
   assert.equal(docs.get('players/a').guessSum, 1);
+  // geschiedenis: bord, tijden en ELO-verloop, alleen zelf leesbaar
+  const ha = docs.get('history/a');
+  assert.equal(ha.games.length, 1);
+  assert.deepEqual(ha.games[0].me.g, [word]); assert.deepEqual(ha.games[0].me.ts, [10_000]);
+  assert.equal(ha.games[0].on, 'Bert'); assert.equal(ha.games[0].d, 16);
+  assert.deepEqual(ha.elo.map(x => x[1]), [1000, 1016]);
+  assert.equal(docs.get('history/b').games[0].op.g[0], word);
+  assert.equal(canRead({ uid: 'a', path: 'history/a', getDoc: store.get }), true);
+  assert.notEqual(canRead({ uid: 'b', path: 'history/a', getDoc: store.get }), true);
 });
 
 test('spelmotor: tijd op en solo', async () => {
@@ -113,6 +122,9 @@ test('spelmotor: tijd op en solo', async () => {
   const r = e.call(A, 'soloGuess', { id: s.id, word: sw });
   assert.equal(r.solved, true); assert.equal(r.word, sw);
   assert.equal(docs.get('players/a').soloGames, 1);
+  const hs = docs.get('history/a');
+  assert.equal(hs.games[0].k, 's'); assert.deepEqual(hs.games[0].me.g, [sw]);
+  assert.equal(hs.solo.length, 2);
 });
 
 test('solo-ELO: minstens +8 bij raden, hooguit -25 bij falen, snelheid telt', async () => {

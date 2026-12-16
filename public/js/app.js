@@ -11,21 +11,22 @@ import { $, esc, fmt, modal, closeModal } from './ui/dom.js';
 import { planBotGame, botState } from './game/bot.js';
 import { t, lang, setLang, applyStatic, onLangChange, errText, dec1 } from './i18n.js';
 import { explainHtml, pointsLine } from './explain.js';
+import { setupHistory, renderHistory } from './history.js';
 
 let VALID = new Set(), ANS = [];
 let db = null, auth = null, mode = null, myId = null, me = null;
 let players = new Map(), matches = [], reqIn = [], reqOut = [], lobby = null;
 let searching = null, game = null, lbMode = 'elo';
-let unsubs = [];
+let unsubs = [], hist = null;
 const handled = new Set();
 
 /* ---------- routing ---------- */
 function show(v) {
   if (game && v !== 'game') return;
-  for (const s of ['spelen', 'ranglijst', 'vrienden', 'game']) $('v-' + s).hidden = s !== v;
+  for (const s of ['spelen', 'ranglijst', 'geschiedenis', 'vrienden', 'game']) $('v-' + s).hidden = s !== v;
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
 }
-function route() { const h = location.hash.slice(1); show(['ranglijst', 'vrienden'].includes(h) ? h : 'spelen'); }
+function route() { const h = location.hash.slice(1); show(['ranglijst', 'geschiedenis', 'vrienden'].includes(h) ? h : 'spelen'); }
 addEventListener('hashchange', route);
 route();
 
@@ -115,8 +116,8 @@ async function logout() {
   globalThis.google?.accounts?.id?.disableAutoSelect();
   unsubs.forEach(u => u()); unsubs = [];
   await auth.logout();
-  myId = me = null; players = new Map(); matches = []; reqIn = []; reqOut = [];
-  renderMe(); renderLB(); renderFriends(); renderMatches();
+  myId = me = hist = null; players = new Map(); matches = []; reqIn = []; reqOut = [];
+  renderMe(); renderLB(); renderFriends(); renderMatches(); renderHistory({ hist, me });
   askLogin();
 }
 
@@ -557,12 +558,13 @@ function startSession(user) {
   db.game('hello').catch(err => { $('warn').hidden = false; $('warn').textContent = t('warn.profile') + errText(err); });
   unsubs.push(
     db.doc('players/' + myId).onSnapshot(s => {
-      if (s.exists) { me = s.data(); renderMe(); renderLB(); onMatches(); }
+      if (s.exists) { me = s.data(); renderMe(); renderLB(); onMatches(); renderHistory({ hist, me }); }
     }, () => {}),
     db.collection('players').orderBy('elo', 'desc').limit(500).onSnapshot(s => { players = new Map(s.docs.map(d => [d.id, d.data()])); renderLB(); renderFriends(); renderMatches(); }, () => {}),
     db.collection('requests').where('to', '==', myId).onSnapshot(s => { reqIn = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriends(); }, () => {}),
     db.collection('requests').where('from', '==', myId).onSnapshot(s => { reqOut = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriends(); }, () => {}),
     db.collection('matches').where('players', 'array-contains', myId).orderBy('createdAt', 'desc').limit(30).onSnapshot(s => { matches = s.docs.map(d => ({ id: d.id, ...d.data() })); onMatches(); }, () => {}),
+    db.doc('history/' + myId).onSnapshot(s => { hist = s.exists ? s.data() : null; renderHistory({ hist, me }); }, () => {}),
     db.doc('lobby/ranked').onSnapshot(s => {
       lobby = s.exists ? s.data().waiting : null;
       if (!searching && !game) $('queueInfo').textContent = lobby && lobby.uid !== myId && Date.now() - lobby.at < 60000 ? t('q.lobby', { name: pname(lobby.uid) }) : '';
@@ -573,7 +575,7 @@ function startSession(user) {
 /* ---------- taal ---------- */
 document.querySelectorAll('[data-setlang]').forEach(b => { b.onclick = () => setLang(b.dataset.setlang); });
 onLangChange(() => {
-  renderMe(); renderLB(); renderFriends(); renderMatches();
+  renderMe(); renderLB(); renderFriends(); renderMatches(); renderHistory({ hist, me });
   if (game) {
     setModeLabel(); setClockLbl(); spectateLabel(!!game.specLbl); renderMini(game.oppP ?? null);
     const kb = $('kb').querySelector('[data-k="enter"]'); if (kb) kb.textContent = t('kb.enter');
@@ -604,4 +606,5 @@ async function boot() {
 $('tDuel').onclick = () => { lbMode = 'elo'; $('tDuel').classList.add('on'); $('tSolo').classList.remove('on'); renderLB(); };
 $('tSolo').onclick = () => { lbMode = 'solo'; $('tSolo').classList.add('on'); $('tDuel').classList.remove('on'); renderLB(); };
 renderLB(); renderFriends(); renderMatches();
+setupHistory(() => ({ hist, me })); renderHistory({ hist, me });
 boot();

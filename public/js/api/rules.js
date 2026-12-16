@@ -19,7 +19,7 @@ export function canWrite({ uid, path, before, after }) {
   // Spelers, wachtrij, duels, solo-potjes en geheimen: alleen de spelmotor
   // (js/game/engine.js) schrijft die, via /api/game. Zo kan niemand zijn ELO
   // aanpassen of het woord van een duel lezen.
-  if (/^(players|lobby|matches|solos|secrets)$/.test(s[0])) return 'alleen via de spelmotor';
+  if (/^(players|lobby|matches|solos|secrets|history)$/.test(s[0])) return 'alleen via de spelmotor';
 
   // requests/{id}: vriendschapsverzoeken
   if (s[0] === 'requests' && s.length === 2) {
@@ -42,6 +42,7 @@ export function canRead({ uid, path, getDoc }) {
   if (!uid) return 'niet ingelogd';
   const s = path.split('/');
   if (s[0] === 'secrets') return 'geheim';
+  if (s[0] === 'history') return s[1] === uid && s.length === 2 ? true : 'alleen je eigen geschiedenis';
   if (s[0] === 'matches' && s.length >= 3 && s[2] === 'live') {
     if (s.length === 3) return 'niet per collectie';
     if (s[3] === uid) return true;

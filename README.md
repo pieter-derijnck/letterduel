@@ -17,6 +17,7 @@ wordle_game_ranked/
 │  └─ js/
 │     ├─ app.js            ← UI, matchmaking, spelverloop
 │     ├─ i18n.js           ← vertalingen NL/EN (taal van de browser, of de NL/EN-knop)
+│     ├─ history.js        ← tab Geschiedenis: ELO-grafiek + laatste 50 potjes (bord afspelen)
 │     ├─ explain.js        ← uitleg punten en ELO (formules + voorbeelden)
 │     ├─ config.js         ← kies backend (auto / local / server) en API-adres
 │     ├─ game/logic.js     ← spelregels: kleuren, punten, ELO
