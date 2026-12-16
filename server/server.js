@@ -28,6 +28,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createStore } from './store.js';
+import { runMigrations } from './migrations.js';
 import { runQuery, isDocPath, isCollectionPath, newId } from '../public/js/api/query.js';
 import { canWrite, canRead } from '../public/js/api/rules.js';
 import { createEngine, GameError } from '../public/js/game/engine.js';
@@ -49,13 +50,27 @@ const streams = new Set();         // open SSE-verbindingen
 /* ---------- spelmotor: de server is scheidsrechter ---------- */
 const words = parseWords(JSON.parse(fs.readFileSync(path.join(PUBLIC, 'data', 'words.json'), 'utf8')));
 const changed = new Set();
-const engine = createEngine({
-  words,
-  // alle schrijfacties gaan via store.putDoc, dus ze worden ook bewaard (bestand of Supabase)
-  store: { get: store.getDoc, put: (p, d) => { store.putDoc(p, d); changed.add(p); }, entries: store.entries },
-});
+// alle schrijfacties gaan via store.putDoc, dus ze worden ook bewaard (bestand of Supabase)
+const engineStore = { get: store.getDoc, put: (p, d) => { store.putDoc(p, d); changed.add(p); }, entries: store.entries };
+const engine = createEngine({ words, store: engineStore });
 function flushChanges() { for (const p of changed) broadcast(p); changed.clear(); }
-setInterval(() => { try { engine.tick(); } catch (e) { console.error(e); } flushChanges(); }, 1000);
+
+/*
+ * Overname bij een deploy: deze server neemt pas het werk over bij het eerste echte
+ * verzoek (geen /api/health). Dan leest hij de data opnieuw in, zodat alles wat de
+ * vorige server intussen schreef mee is, en pas dan loopt de spelklok (tick).
+ * Een paar keer kort daarna nog eens, voor de laatste schrijfacties van de oude server.
+ */
+let active = null;
+function activate() {
+  return active ??= (async () => {
+    try { const n = await store.reload(); if (n) console.log(`overname: ${n} gewijzigde sleutels ingelezen`); }
+    catch (e) { console.error('overname: opnieuw inlezen mislukt:', e.message); }
+    try { runMigrations({ get: engineStore.get, put: engineStore.put, entries: store.entries }); } catch (e) { console.error('migratie mislukt:', e); }
+    setInterval(() => { try { engine.tick(); } catch (e) { console.error(e); } flushChanges(); }, 1000);
+    for (const ms of [3000, 15000, 60000]) setTimeout(() => store.reload().then(n => n && console.log(`overname: nog ${n} sleutels bijgewerkt`)).catch(() => {}), ms);
+  })();
+}
 
 /* ---------- hulpjes ---------- */
 class HttpError extends Error {
@@ -269,6 +284,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   try {
+    if (url.pathname !== '/api/health') await activate();
     if (url.pathname === '/api/events') return events(req, res, url);
     if (url.pathname.startsWith('/api/')) {
       const key = `${req.method} ${url.pathname}`, route = routes[key];

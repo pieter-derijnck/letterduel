@@ -21,25 +21,47 @@ export function createStore(file, env = process.env) {
     : fileBackend(file);
 
   const ready = backend.load(state);
+  // Sleutels die deze server zelf veranderde: die neemt reload() niet over.
+  const touched = new Set();
+  const touch = (kind, id) => touched.add(kind + ':' + id);
 
   return {
     ready,
     describe: backend.describe,
     flush: () => backend.flush(state),
+    /**
+     * Opnieuw inlezen van de blijvende opslag. Nodig bij een deploy op Render: de
+     * nieuwe server laadt de data bij het opstarten, maar de oude server speelt nog
+     * even verder. Wat de oude daarna schreef, halen we hiermee op. Alleen sleutels
+     * die deze server zelf niet aanraakte worden overgenomen.
+     */
+    async reload() {
+      const fresh = { docs: {}, users: {}, sessions: {} };
+      await backend.load(fresh);
+      let n = 0;
+      for (const kind of ['docs', 'users', 'sessions']) {
+        for (const k of Object.keys(state[kind])) if (!(k in fresh[kind]) && !touched.has(kind + ':' + k)) { delete state[kind][k]; n++; }
+        for (const [k, v] of Object.entries(fresh[kind])) {
+          if (touched.has(kind + ':' + k)) continue;
+          if (JSON.stringify(state[kind][k]) !== JSON.stringify(v)) { state[kind][k] = v; n++; }
+        }
+      }
+      return n;
+    },
     // documenten
     getDoc: p => state.docs[p] ?? null,
-    putDoc(p, data) { if (data == null) delete state.docs[p]; else state.docs[p] = data; backend.changed('docs', p, data); },
+    putDoc(p, data) { touch('docs', p); if (data == null) delete state.docs[p]; else state.docs[p] = data; backend.changed('docs', p, data); },
     entries: () => Object.entries(state.docs),
     // accounts
     getUser: nameL => state.users[nameL] ?? null,
-    putUser(nameL, u) { state.users[nameL] = u; backend.changed('users', nameL, u); },
+    putUser(nameL, u) { touch('users', nameL); state.users[nameL] = u; backend.changed('users', nameL, u); },
     // sessies (login-tokens)
     getSession: t => state.sessions[t] ?? null,
-    putSession(t, s) { if (s == null) delete state.sessions[t]; else state.sessions[t] = s; backend.changed('sessions', t, s); },
+    putSession(t, s) { touch('sessions', t); if (s == null) delete state.sessions[t]; else state.sessions[t] = s; backend.changed('sessions', t, s); },
     pruneSessions(maxAgeMs) {
       const now = Date.now();
       for (const [t, s] of Object.entries(state.sessions)) {
-        if (now - s.created > maxAgeMs) { delete state.sessions[t]; backend.changed('sessions', t, null); }
+        if (now - s.created > maxAgeMs) { touch('sessions', t); delete state.sessions[t]; backend.changed('sessions', t, null); }
       }
     },
   };
@@ -61,8 +83,8 @@ function fileBackend(file) {
   return {
     describe: file,
     async load(state) {
-      current = state;
-      if (fs.existsSync(file)) Object.assign(state, JSON.parse(fs.readFileSync(file, 'utf8')));
+      current ??= state; // alleen de echte staat wegschrijven, niet een verse kopie van reload()
+      if (fs.existsSync(file)) { const d = JSON.parse(fs.readFileSync(file, 'utf8')); for (const k of ['docs', 'users', 'sessions']) Object.assign(state[k], d[k] || {}); }
     },
     changed() { clearTimeout(timer); timer = setTimeout(flush, 500); },
     flush,
