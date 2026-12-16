@@ -12,7 +12,7 @@ import { planBotGame, botState } from './game/bot.js';
 import { t, lang, setLang, applyStatic, onLangChange, errText, dec1 } from './i18n.js';
 import { explainHtml, pointsLine } from './explain.js';
 import { rankBadge, seasonLine, seasonBadges } from './ranks.js';
-import { play, soundOn, setSound } from './sound.js';
+import { play, playGuess, soundOn, setSound } from './sound.js';
 import { rankOf } from './game/logic.js';
 import { setupHistory, renderHistory } from './history.js';
 
@@ -343,6 +343,7 @@ function deltaNote(delta, unit, bonus, streak, before, sbonus) {
 function showResult({ word, oppName, A, B, pa, pb, note, rematch }) {
   word = word.toUpperCase();
   const title = A > B ? t('res.won') : A < B ? t('res.lost') : t('res.draw');
+  play(A > B ? 'win' : A < B ? 'lose' : 'draw');
   const line = p => p?.solved ? t('res.line', { n: p.n, s: dec1(p.ms / 1000) }) : p?.left ? t('res.quit') : t('res.notSolved');
   modal(`<h2>${title}</h2><div class="lbl">${t('res.word')} <b style="color:var(--ink)">${esc(word)}</b></div>
   <div class="vs"><div><div class="lbl">${t('res.you')}</div><div class="pts">${A}</div><div class="lbl">${line(pa)}</div><div class="lbl calc">${pointsLine(pa)}</div></div><div class="lbl">vs</div><div><div class="lbl">${esc(oppName)}</div><div class="pts">${B}</div><div class="lbl">${line(pb)}</div><div class="lbl calc">${pointsLine(pb)}</div></div></div>
@@ -545,6 +546,12 @@ function begin(elapsed = 0) {
     // De klok blijft lopen tot het duel om is, ook als jij al klaar bent (dan kijk je mee).
     const left = DUEL_MS - el;
     $('clock').textContent = fmt(left); $('clock').classList.toggle('low', left < 30000);
+    // waarschuwing: één keer bij 30 s, daarna een tik per seconde in de laatste 10 s (alleen als je nog raadt)
+    if (!game.done && left > 0) {
+      const sec = Math.ceil(left / 1000);
+      if (sec <= 30 && !game.warned) { game.warned = true; play('warn'); }
+      if (sec <= 10 && sec !== game.lastTick) { game.lastTick = sec; play('tick'); }
+    }
     if (left <= 0) { if (!game.done) finish(false, false, { timeUp: true }); else clearInterval(game.timer); }
   }, 250);
 }
@@ -553,7 +560,7 @@ function key(k) {
   if (k === 'back') game.cur = game.cur.slice(0, -1);
   else if (k === 'enter') { submit(); return; }
   else if (/^[a-z]$/.test(k) && game.cur.length < 5) {
-    game.cur += k;
+    game.cur += k; play('type');
     const t = $('board').children[game.guesses.length]?.children[game.cur.length - 1];
     t && (t.classList.remove('pop'), void t.offsetWidth, t.classList.add('pop'));
   }
@@ -562,7 +569,7 @@ function key(k) {
 }
 async function submit() {
   const g = game, word = g.cur, row = $('board').children[g.guesses.length];
-  const reject = t => { say(t); row.classList.remove('shake'); void row.offsetWidth; row.classList.add('shake'); };
+  const reject = t => { play('bad'); say(t); row.classList.remove('shake'); void row.offsetWidth; row.classList.add('shake'); };
   if (word.length < 5) return reject(t('g.need5'));
   if (!VALID.has(word)) return reject(t('g.invalid'));
   let r;
@@ -585,6 +592,7 @@ async function submit() {
   }
   g.guesses.push(word); g.pats.push(r.pattern); g.cur = '';
   paintRow(g.guesses.length - 1); paintKeys(); say('');
+  if (r.pattern !== '22222' || !soloLike(g)) playGuess(r.pattern);
   if (r.done) finish(r.solved, false, r);
 }
 /** De server kent dit duel niet meer (bv. herstart zonder bewaarde data). */
@@ -698,6 +706,7 @@ async function resumeDaily() {
   say(t('daily.resumed')); begin(r.live.elapsed);
 }
 function dailyResult(r) {
+  play(r?.solved ? 'win' : 'lose');
   const g = game, emoji = { 0: '⬛', 1: '🟨', 2: '🟩' };
   const share = `Letterduel ${r?.date || g.date} ${r?.solved ? r.n : 'X'}/6 ⏱${fmt(r?.ms ?? g.ms)}\n` + g.pats.map(p => [...p].map(c => emoji[c]).join('')).join('\n');
   const rows = dailyRows(), k = rows.findIndex(x => x.uid === myId);
@@ -711,6 +720,7 @@ function dailyResult(r) {
 }
 
 function soloResult(r) {
+  play(r?.solved ? 'win' : 'lose');
   const delta = r?.delta ?? 0;
   modal(`<h2>${r?.solved ? t('solo.solvedIn', { n: r.n }) : t('solo.notSolved')}</h2><div class="lbl">${t('res.word')} <b style="color:var(--ink)">${esc((r?.word || '?').toUpperCase())}</b> · ${t('solo.wordRating')} ${esc(r?.rating ?? game.rating)} · ${dec1((r?.ms ?? game.ms) / 1000)} s</div>
   ${deltaNote(delta, 'solo-ELO', r?.bonus, r?.streak, r?.before, r?.sbonus)}
