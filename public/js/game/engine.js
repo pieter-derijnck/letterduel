@@ -206,6 +206,14 @@ export function createEngine({ store, words, now = Date.now }) {
       return { started: true };
     },
 
+    /** Na herladen: terug in je lopende duel, met je gokken en de klok van de server. */
+    resume({ uid, mid }) {
+      liveMatch(uid, mid);
+      const p = get(pPath(mid, uid));
+      if (!p) return { started: false };
+      if (p.done) return { done: true };
+      return { rows: p.rows, guesses: get(livePath(mid, uid))?.guesses || [], elapsed: now() - p.start };
+    },
     /** Een gok in een duel. Het antwoord geeft alleen het kleurpatroon terug. */
     guess({ uid, mid, word }) {
       liveMatch(uid, mid);
@@ -269,6 +277,17 @@ export function createEngine({ store, words, now = Date.now }) {
       if (solved || next.n === 6) return { pattern, ...finishSolo(id, next, solved) };
       put('solos/' + id, next);
       return { pattern, n: next.n, done: false };
+    },
+    /** Na herladen: je lopende solo-potje terug (zelfde woord, gokken en klok). */
+    soloResume({ uid }) {
+      const t = now();
+      for (const [path, s] of store.entries()) {
+        if (parentOf(path) !== 'solos' || !s || s.uid !== uid || s.status !== 'live') continue;
+        const id = path.split('/')[1];
+        if (t - s.start > SOLO_MAX_MS) { finishSolo(id, s, false); continue; }
+        return { id, rating: s.rating, rows: s.rows, guesses: s.guesses || [], elapsed: t - s.start };
+      }
+      return { none: true };
     },
     soloQuit({ uid, id }) {
       const s = get('solos/' + id);

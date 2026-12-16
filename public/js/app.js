@@ -287,8 +287,13 @@ async function onMatches() {
     if (m.status !== 'live' || handled.has(m.id)) continue;
     handled.add(m.id);
     const s = await pRef(m.id, myId).get().catch(() => null);
-    // Al eerder begonnen (bv. pagina herladen): dat telt als opgeven.
-    if (s?.exists) { if (!s.data().done) db.game('quit', { mid: m.id }).catch(() => {}); continue; }
+    // Al eerder begonnen (bv. pagina herladen): terug in hetzelfde duel, de klok loopt gewoon door.
+    if (s?.exists) {
+      if (s.data().done) continue;
+      if (game?.mode === 'bot') { closeModal(); endGame(); }
+      if (!game) resumeDuel(m);
+      continue;
+    }
     if (game?.mode === 'bot') { closeModal(); endGame(); toast(t('q.botStopped')); }
     if (game) { db.game('quit', { mid: m.id }).catch(() => {}); continue; }
     if (searching) cancelSearch(true);
@@ -376,6 +381,32 @@ function startDuel(m) {
     if (!r.started) { g.done = true; $('quitBtn').hidden = true; say(t('g.late')); return; }
     say(t('g.go')); begin();
   }, 1000);
+}
+/** Bord vullen met gokken die al gedaan waren (na herladen). */
+function restoreBoard(guesses, rows) {
+  game.guesses = guesses.slice(0, rows.length); game.pats = rows.slice(0, game.guesses.length);
+  for (let i = 0; i < game.guesses.length; i++) paintRow(i);
+  paintKeys();
+}
+async function resumeDuel(m) {
+  const o = m.players.find(x => x !== myId);
+  newGame({ mode: m.mode, mid: m.id, m, opp: o });
+  $('oppName').textContent = pname(o); $('oppState').textContent = t('game.guessing'); renderMini(null); spectateLabel(false);
+  const g = game;
+  g.unsub = pRef(m.id, o).onSnapshot(s => { if (!game || game.mid !== m.id) return; renderMini(s.exists ? s.data() : null); }, () => {});
+  const r = await db.game('resume', { mid: m.id }).catch(err => ({ err }));
+  if (game !== g) return;
+  if (r.err) { if (isLost(r.err)) return duelLost(r.err); return say(t('err.generic') + errText(r.err)); }
+  if (r.done) { g.done = true; $('quitBtn').hidden = true; say(t('g.waitDone')); startSpectate(); return; }
+  restoreBoard(r.guesses, r.rows);
+  say(t('g.resumed')); begin(r.elapsed);
+}
+async function resumeSolo() {
+  const r = await db.game('soloResume').catch(() => null);
+  if (!r?.id || game) return;
+  newGame({ mode: 'solo', sid: r.id, rating: r.rating });
+  restoreBoard(r.guesses, r.rows);
+  say(t('solo.resumed')); begin(r.elapsed);
 }
 /* ---------- botduel: werkt als een online duel, maar zonder server en ELO ---------- */
 function startBotDuel(level) {
@@ -465,8 +496,8 @@ function pushLive() {
 }
 
 const fmtTime = ms => { const s = ms / 1000; return Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0'); };
-function begin() {
-  game.start = performance.now(); game.live = true;
+function begin(elapsed = 0) {
+  game.start = performance.now() - elapsed; game.live = true;
   game.timer = setInterval(() => {
     const el = performance.now() - game.start;
     if (game.mode === 'solo') { $('clock').textContent = fmt(el); return; }
@@ -593,7 +624,7 @@ function startSession(user) {
   clearAutofill(); setTimeout(clearAutofill, 800); setTimeout(clearAutofill, 2500);
   setTimeout(() => { profileId = undefined; route(); }, 0);
   // Profiel aanmaken of bijwerken doet de spelmotor.
-  db.game('hello').catch(err => { $('warn').hidden = false; $('warn').textContent = t('warn.profile') + errText(err); });
+  db.game('hello').then(() => resumeSolo()).catch(err => { $('warn').hidden = false; $('warn').textContent = t('warn.profile') + errText(err); });
   unsubs.push(
     db.doc('players/' + myId).onSnapshot(s => {
       if (s.exists) { me = s.data(); renderMe(); renderLB(); onMatches(); renderProfile(); }

@@ -157,3 +157,34 @@ test('geschiedenis: na 50 potjes vallen alleen oude borden weg, tellers blijven'
   assert.equal(h.games.length, HIST_GAMES);
   assert.equal(pl.soloBestMs, 5000);
 });
+
+test('herladen: duel en solo hervatten, zelfde klok en gokken', async () => {
+  const { createEngine } = await import('../public/js/game/engine.js');
+  const docs = new Map(); let t = 0;
+  const store = { get: p => docs.get(p) ?? null, put: (p, d) => (d == null ? docs.delete(p) : docs.set(p, structuredClone(d))), entries: () => [...docs] };
+  const ANS = ['crane', 'ghost', 'plumb', 'brick', 'slate'];
+  const e = createEngine({ store, words: { VALID: new Set(ANS), ANS, wordRating: i => 600 + i * 100 }, now: () => t });
+  const A = { uid: 'a', name: 'Anna' }, B = { uid: 'b', name: 'Bert' };
+  e.call(A, 'hello'); e.call(B, 'hello');
+  e.call(A, 'queue'); const { mid } = e.call(B, 'queue');
+  e.call(A, 'start', { mid }); e.call(B, 'start', { mid });
+  const word = docs.get('secrets/' + mid).word, wrong = ANS.find(w => w !== word);
+  t += 20_000; e.call(A, 'guess', { mid, word: wrong });
+  t += 15_000;
+  const r = e.call(A, 'resume', { mid });
+  assert.deepEqual(r.guesses, [wrong]); assert.equal(r.rows.length, 1); assert.equal(r.elapsed, 35_000);
+  // niet terugkomen: tijd op = gewoon afgerekend
+  t += DUEL_MS; e.tick();
+  assert.equal(docs.get('matches/' + mid).status, 'done');
+  assert.equal(docs.get('players/a').games, 1);
+  // solo
+  const s = e.call(A, 'soloStart'); const sw = docs.get('secrets/' + s.id).word;
+  t += 7000; e.call(A, 'soloGuess', { id: s.id, word: ANS.find(w => w !== sw) });
+  t += 3000;
+  const sr = e.call(A, 'soloResume');
+  assert.equal(sr.id, s.id); assert.equal(sr.guesses.length, 1); assert.equal(sr.elapsed, 10_000);
+  // nieuw solo-potje starten zonder het oude af te maken = verloren
+  e.call(A, 'soloStart');
+  assert.equal(docs.get('players/a').soloGames, 1); assert.equal(docs.get('players/a').soloWins, 0);
+  assert.ok(docs.get('players/a').solo < 1000);
+});
