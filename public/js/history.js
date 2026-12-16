@@ -5,8 +5,8 @@
  */
 import { $, esc } from './ui/dom.js';
 import { t, lang, dec1 } from './i18n.js';
-import { rankOf } from './game/logic.js';
-import { rankBadge, rankName, tiersIn } from './ranks.js';
+import { rankOf, seasonGap, SEASON_BOOST, SEASON_MAX_LOSSES } from './game/logic.js';
+import { rankBadge, rankName, tiersIn, seasonBadges } from './ranks.js';
 
 const locale = () => (lang === 'nl' ? 'nl-BE' : 'en-GB');
 const when = ts => new Date(ts).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -55,13 +55,16 @@ export function renderHistory(state) {
   const bestTxt = Number.isFinite(best) ? `<b>${sec(best)}</b> ${t('h.bestTime')}` : '';
   const stk = solo ? [me?.soloStreak, me?.soloBestStreak] : [me?.streak, me?.bestStreak];
   const streakTxt = [stk[0] ? `<b class="fire">${esc(t('rank.streak', { n: stk[0] }))}</b>` : '', stk[1] ? esc(t('rank.bestStreak', { n: stk[1] })) : ''].filter(Boolean).join(' · ');
+  const prev = solo ? me?.prevSolo : me?.prevElo, sLoss = (solo ? me?.seasonSoloLosses : me?.seasonLosses) || 0;
+  const gap = prev ? seasonGap(prev, rating) : 0;
+  const seasonTxt = prev ? [esc(t('season.prev', { r: prev })), gap > 0 && sLoss < SEASON_MAX_LOSSES ? `<b class="boost">${esc(t('season.boost', { x: dec1(1 + SEASON_BOOST * gap) }))}</b>` : ''].filter(Boolean).join(' · ') : '';
   const lines = !me ? [] : solo
     ? [`<b class="big">${esc(me.solo)}</b> solo-ELO · <b>${esc(peak)}</b> ${t('h.peakElo')}`,
-       [`<b>${esc(me.soloGames || 0)}</b> ${t('h.soloGames')}`, `<b>${pc(me.soloWins || 0, me.soloGames)}</b> ${t('h.solvedW')}`, bestTxt].filter(Boolean).join(' · '), streakTxt]
+       [`<b>${esc(me.soloGames || 0)}</b> ${t('h.soloGames')}`, `<b>${pc(me.soloWins || 0, me.soloGames)}</b> ${t('h.solvedW')}`, bestTxt].filter(Boolean).join(' · '), streakTxt, seasonTxt]
     : [`<b class="big">${esc(me.elo)}</b> ELO · <b>${esc(peak)}</b> ${t('h.peakElo')}`,
        `<b>${pc(me.w || 0, me.games)}</b> ${t('h.winW')} · <b>${esc(me.games || 0)}</b> duels (${esc(me.w || 0)}${t('h.res.w')} ${esc(me.l || 0)}${t('h.res.l')} ${esc(me.d || 0)}${t('h.res.d')})`,
-       [avgP != null ? `<b>${avgP}</b> ${t('h.avgPts')}` : '', avgG ? `<b>${avgG}</b> ${t('h.avgGuesses')}` : '', bestTxt].filter(Boolean).join(' · '), streakTxt];
-  $('hHead').innerHTML = `<div class="prow"><h1>${rank ? `<span class="rk">#${rank}</span> ` : ''}${esc(me?.name || name)}${self && me ? ` <span class="you">${t('h.you')}</span>` : ''}</h1>${me ? rankBadge(rating, 'lg') : ''}${extra || ''}</div>`
+       [avgP != null ? `<b>${avgP}</b> ${t('h.avgPts')}` : '', avgG ? `<b>${avgG}</b> ${t('h.avgGuesses')}` : '', bestTxt].filter(Boolean).join(' · '), streakTxt, seasonTxt];
+  $('hHead').innerHTML = `<div class="prow"><h1>${rank ? `<span class="rk">#${rank}</span> ` : ''}${esc(me?.name || name)}${self && me ? ` <span class="you">${t('h.you')}</span>` : ''}</h1>${me ? rankBadge(rating, 'lg') + seasonBadges(me) : ''}${extra || ''}</div>`
     + (me ? lines.filter(Boolean).map(l => `<div class="pline">${l}</div>`).join('') : `<div class="lbl">${t(state.loading ? 'lb.loading' : self ? 'who.out' : 'h.noPlayer')}</div>`);
 
   // potjes + grafiek + details
@@ -155,8 +158,8 @@ function showGame(g) {
   const opp = solo ? '' : `<a href="#speler/${encodeURIComponent(g.o)}">${esc(g.on)}</a>`;
   const title = `${esc((g.w || '?').toUpperCase())}${solo ? '' : ` <span class="vsl">${who} ${t('h.vs')} ${opp}</span>`}`;
   const head = solo
-    ? `${t('solo.wordRating')} ${esc(g.wr)}${g.d != null ? ' · ' + sign(g.d) + ' solo-ELO' : ''}${g.b ? ' · ' + esc(t('rank.bonusShort', { b: g.b })) : ''}`
-    : `${esc(g.r[0])} – ${esc(g.r[1])}${g.d != null ? ` · ${sign(g.d)} ELO` : ` · ${t('hist.private')}`}${g.b ? ' · ' + esc(t('rank.bonusShort', { b: g.b })) : ''}`;
+    ? `${t('solo.wordRating')} ${esc(g.wr)}${g.d != null ? ' · ' + sign(g.d) + ' solo-ELO' : ''}${g.b ? ' · ' + esc(t('rank.bonusShort', { b: g.b })) : ''}${g.sb ? ' · ' + esc(t('season.bonus', { b: g.sb })) : ''}`
+    : `${esc(g.r[0])} – ${esc(g.r[1])}${g.d != null ? ` · ${sign(g.d)} ELO` : ` · ${t('hist.private')}`}${g.b ? ' · ' + esc(t('rank.bonusShort', { b: g.b })) : ''}${g.sb ? ' · ' + esc(t('season.bonus', { b: g.sb })) : ''}`;
   $('hDetail').innerHTML = `<div class="hgame"><div class="dhead"><h2>${title}</h2><div class="lbl">${head} · ${esc(when(g.t))}</div></div>
     <div id="hgBoards" class="hboards"></div>
     <div class="hgctl"><button class="ghost" id="hgPlay">▶ ${t('h.replay')}</button><span id="hgClock" class="lbl"></span></div></div>`;

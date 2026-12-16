@@ -3,7 +3,7 @@
  * klaar zijn staan in secrets/migrations (niet leesbaar voor spelers), samen met
  * een back-up van wat er veranderd is, zodat het terug te zetten is.
  */
-import { START_RATING } from '../public/js/game/logic.js';
+import { START_RATING, eloDelta, soloDelta, streakBonus, seasonId } from '../public/js/game/logic.js';
 
 const MIGRATIONS = [
   {
@@ -49,7 +49,74 @@ const MIGRATIONS = [
       };
     },
   },
+  {
+    // Op vraag van de eigenaar (16 dec 2026): seizoenen. Iedereen start op 600 en de
+    // huidige ratings worden herrekend door alle gespeelde potjes opnieuw af te spelen.
+    id: 'season-start-600-2026-12',
+    run: replayFrom600,
+  },
 ];
+
+export function replayFrom600({ get, put, entries }, t0 = Date.now()) {
+  const all = entries();
+  const pls = new Map(all.filter(([p]) => /^players\/[^/]+$/.test(p)).map(([p, d]) => [p.split('/')[1], d]));
+  const st = new Map([...pls.keys()].map(u => [u, { elo: START_RATING, solo: START_RATING, streak: 0, bestStreak: 0, soloStreak: 0, soloBestStreak: 0,
+    eloPeak: START_RATING, soloBest: START_RATING, seasonGames: 0, seasonLosses: 0, seasonSoloGames: 0, seasonSoloLosses: 0, elo_pts: [], solo_pts: [], d: {} }]));
+  const ev = [];
+  for (const [p, m] of all) {
+    const s = p.split('/');
+    if (s.length !== 2) continue;
+    if (s[0] === 'matches' && m.mode === 'ranked' && m.status === 'done' && m.res) ev.push({ k: 'r', id: s[1], t: m.doneAt ?? m.createdAt ?? 0, m });
+    if (s[0] === 'solos' && m.status === 'done' && pls.has(m.uid)) ev.push({ k: 's', id: s[1], t: (m.start ?? 0) + (m.ms ?? 0), m });
+  }
+  ev.sort((a, b) => a.t - b.t);
+  for (const e of ev) {
+    if (e.k === 'r') {
+      const [a, b] = e.m.players, A = st.get(a), B = st.get(b);
+      const ra = A?.elo ?? START_RATING, rb = B?.elo ?? START_RATING;
+      const sa = e.m.res[a] > e.m.res[b] ? 1 : e.m.res[a] < e.m.res[b] ? 0 : 0.5;
+      for (const [X, mine, theirs, s] of [[A, ra, rb, sa], [B, rb, ra, 1 - sa]]) {
+        if (!X) continue;
+        X.streak = s === 1 ? X.streak + 1 : s === 0 ? 0 : X.streak;
+        X.bestStreak = Math.max(X.bestStreak, X.streak);
+        const bonus = s === 1 ? streakBonus(X.streak) : 0, d = eloDelta(mine, theirs, s) + bonus;
+        X.elo = mine + d; X.eloPeak = Math.max(X.eloPeak, X.elo);
+        X.seasonGames++; X.seasonLosses += s === 0;
+        X.elo_pts.push([e.t, X.elo]); X.d['r' + e.id] = { d, e: X.elo, b: bonus };
+      }
+    } else {
+      const X = st.get(e.m.uid), R = X.solo, solved = !!e.m.solved;
+      X.soloStreak = solved ? X.soloStreak + 1 : 0;
+      X.soloBestStreak = Math.max(X.soloBestStreak, X.soloStreak);
+      const bonus = solved ? streakBonus(X.soloStreak) : 0;
+      const ns = Math.max(100, R + soloDelta({ rating: R, wordRating: e.m.rating, solved, guesses: e.m.n, ms: e.m.ms ?? 0 }) + bonus);
+      X.solo = ns; X.soloBest = Math.max(X.soloBest, ns);
+      X.seasonSoloGames++; X.seasonSoloLosses += solved ? 0 : 1;
+      X.solo_pts.push([e.t, ns]); X.d['s' + e.id] = { d: ns - R, e: ns, b: bonus };
+    }
+  }
+  const backup = {}, after = {};
+  for (const [uid, pl] of pls) {
+    const X = st.get(uid), h = get('history/' + uid);
+    backup[uid] = { player: { elo: pl.elo, solo: pl.solo, eloPeak: pl.eloPeak, soloBest: pl.soloBest, streak: pl.streak, bestStreak: pl.bestStreak, soloStreak: pl.soloStreak, soloBestStreak: pl.soloBestStreak },
+      history: h ? { elo: h.elo, solo: h.solo, games: (h.games || []).map(g => [g.k, g.id, g.d, g.e, g.b]) } : null };
+    const { elo_pts, solo_pts, d, ...vals } = X;
+    put('players/' + uid, { ...pl, ...vals });
+    after[uid] = { name: pl.name, elo: X.elo, solo: X.solo };
+    if (h) {
+      const start = pts => pts.length ? [[pts[0][0] - 1, START_RATING], ...pts].slice(-500) : [];
+      const games = (h.games || []).map(g => {
+        const r = d[(g.k === 's' ? 's' : 'r') + g.id];
+        if (!r || g.k === 'p') return g;
+        const { b, ...rest } = g;
+        return { ...rest, d: r.d, e: r.e, ...(r.b ? { b: r.b } : {}) };
+      });
+      put('history/' + uid, { ...h, games, elo: start(elo_pts), solo: start(solo_pts) });
+    }
+  }
+  put('seasons/current', { id: seasonId(t0), start: t0 });
+  return { replayed: ev.length, after, backup };
+}
 
 export function runMigrations(store) {
   const doc = store.get('secrets/migrations') || { done: [], log: {} };
@@ -57,7 +124,7 @@ export function runMigrations(store) {
   for (const m of MIGRATIONS) {
     if (doc.done.includes(m.id)) continue;
     const result = m.run(store);
-    console.log(`migratie ${m.id}:`, JSON.stringify(result.removed || result.skipped || 'ok'), result.after ? JSON.stringify(result.after) : '');
+    console.log(`migratie ${m.id}:`, JSON.stringify(result.removed || result.skipped || result.replayed || 'ok'), result.after ? JSON.stringify(result.after) : '');
     doc.done.push(m.id);
     doc.log[m.id] = { at: new Date().toISOString(), ...result };
     changed = true;

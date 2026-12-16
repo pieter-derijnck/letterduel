@@ -2,7 +2,7 @@
  * Uitleg van punten en ELO, met de echte formules uit game/logic.js.
  * De voorbeelden worden met diezelfde functies berekend, dus ze kloppen altijd.
  */
-import { DUEL_MS, K_DUEL, K_SOLO, eloDelta, soloDelta, pointParts, points, SOLO_MIN_WIN, SOLO_MAX_LOSS, RANKS, STREAK_MAX_BONUS, streakBonus } from './game/logic.js';
+import { DUEL_MS, K_DUEL, K_SOLO, eloDelta, soloDelta, pointParts, points, SOLO_MIN_WIN, SOLO_MAX_LOSS, RANKS, STREAK_MAX_BONUS, streakBonus, START_RATING, SEASON_BOOST, SEASON_MAX_LOSSES, seasonBonus } from './game/logic.js';
 import { rankBadge } from './ranks.js';
 import { lang } from './i18n.js';
 
@@ -97,4 +97,20 @@ function streakRanksHtml(solo) {
 <table class="ex ranks">${tiers}</table>`;
 }
 
-export const explainHtml = kind => `<div class="explain">${kind === 'solo' ? soloHtml() : rankedHtml()}${streakRanksHtml(kind === 'solo')}</div>`;
+/** Seizoenen: maandelijkse reset en inhaalbonus. */
+function seasonHtml() {
+  const S = START_RATING, P = 1400, mid = (S + P) / 2;
+  const ex = `${S} → +16 + ${seasonBonus(16, P, S)} = +${16 + seasonBonus(16, P, S)} · ${mid} → +16 + ${seasonBonus(16, P, mid)} = +${16 + seasonBonus(16, P, mid)} · ${P} → +16`;
+  return nl() ? `<h3>Seizoenen</h3>
+<p>Elk seizoen duurt een maand. Op de 1e van de maand (Belgische tijd) gaat iedereen terug naar <b>${S}</b>. De top 3 van de ranglijst houdt een seizoensbadge 🥇🥈🥉.</p>
+<p class="formula">afstand = (ELO vorig seizoen − ELO nu) ÷ (ELO vorig seizoen − ${S}), tussen 0 en 1<br>inhaalbonus = ELO-winst × <b>${SEASON_BOOST} × afstand</b></p>
+<p class="formula">Voorbeeld, vorig seizoen ${P}, een zege die normaal +16 geeft:<br>${ex}</p>
+<p class="lbl">Alleen op winst, verlies telt altijd normaal. Na ${SEASON_MAX_LOSSES} verliezen in het seizoen vervalt de bonus. Niet gespeeld vorig seizoen? Dan geen bonus.</p>`
+  : `<h3>Seasons</h3>
+<p>Each season lasts one month. On the 1st of the month (Belgian time) everyone goes back to <b>${S}</b>. The top 3 of the leaderboard keep a season badge 🥇🥈🥉.</p>
+<p class="formula">gap = (last season's ELO − current ELO) ÷ (last season's ELO − ${S}), between 0 and 1<br>catch-up bonus = ELO gain × <b>${SEASON_BOOST} × gap</b></p>
+<p class="formula">Example, last season ${P}, a win that normally gives +16:<br>${ex}</p>
+<p class="lbl">Only on wins, losses always count normally. After ${SEASON_MAX_LOSSES} losses in the season the bonus stops. Didn't play last season? Then no bonus.</p>`;
+}
+
+export const explainHtml = kind => `<div class="explain">${kind === 'solo' ? soloHtml() : rankedHtml()}${streakRanksHtml(kind === 'solo')}${seasonHtml()}</div>`;

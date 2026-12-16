@@ -20,7 +20,7 @@
  *   solos/{id}                    solo-potje
  *   secrets/{id}                  het geheime woord (nooit leesbaar voor spelers)
  */
-import { DUEL_MS, START_RATING, evalGuess, points, eloDelta, soloDelta, streakBonus } from './logic.js';
+import { DUEL_MS, START_RATING, evalGuess, points, eloDelta, soloDelta, streakBonus, seasonBonus, seasonId } from './logic.js';
 import { newId, parentOf } from '../api/query.js';
 
 export const QUEUE_MS = 60000;        // hoe lang een plek in de wachtrij geldig is zonder vernieuwen
@@ -37,7 +37,7 @@ export class GameError extends Error {
 const fail = (code, msg) => { throw new GameError(code, msg); };
 
 export function newPlayer(name, now) {
-  return { name, nameL: name.toLowerCase(), elo: START_RATING, games: 0, w: 0, l: 0, d: 0, solo: START_RATING, soloGames: 0, soloWins: 0, soloBest: START_RATING, seen: now, created: now };
+  return { name, nameL: name.toLowerCase(), elo: START_RATING, games: 0, w: 0, l: 0, d: 0, solo: START_RATING, soloGames: 0, soloWins: 0, soloBest: START_RATING, seasonGames: 0, seasonSoloGames: 0, seen: now, created: now };
 }
 
 /**
@@ -86,7 +86,7 @@ export function createEngine({ store, words, now = Date.now }) {
     if (!m || m.status !== 'live') return;
     const ps = m.players.map(u => get(pPath(mid, u)));
     if (!ps.every(p => p?.done)) return;
-    const res = {}, delta = {}, bonus = {};
+    const res = {}, delta = {}, bonus = {}, sbonus = {};
     m.players.forEach((u, i) => { res[u] = points(ps[i]); });
     if (m.mode === 'ranked') {
       const [a, b] = m.players;
@@ -97,10 +97,13 @@ export function createEngine({ store, words, now = Date.now }) {
         // winstreeks: winst +1, verlies terug naar 0, gelijk laat de reeks staan
         const streak = s === 1 ? (pl.streak || 0) + 1 : s === 0 ? 0 : (pl.streak || 0);
         bonus[u] = s === 1 ? streakBonus(streak) : 0;
-        delta[u] = eloDelta(m.elo?.[u] ?? pl.elo, m.elo?.[o] ?? START_RATING, s) + bonus[u];
+        const base = eloDelta(m.elo?.[u] ?? pl.elo, m.elo?.[o] ?? START_RATING, s);
+        // inhaalbonus na de seizoensreset: alleen op winst, weg na 5 verliezen
+        sbonus[u] = seasonBonus(base, pl.prevElo, pl.elo, pl.seasonLosses || 0);
+        delta[u] = base + sbonus[u] + bonus[u];
         const pu = ps[m.players.indexOf(u)];
         put('players/' + u, {
-          ...pl, elo: pl.elo + delta[u], games: pl.games + 1, streak, bestStreak: Math.max(pl.bestStreak || 0, streak),
+          ...pl, elo: pl.elo + delta[u], games: pl.games + 1, seasonGames: (pl.seasonGames || 0) + 1, seasonLosses: (pl.seasonLosses || 0) + (s === 0), streak, bestStreak: Math.max(pl.bestStreak || 0, streak),
           // piek en snelste tijd als vaste tellers: blijven ook als oude potjes uit de geschiedenis vallen
           eloPeak: Math.max(pl.eloPeak ?? START_RATING, pl.elo, pl.elo + delta[u]), ...(pu.solved ? { bestMs: Math.min(pl.bestMs ?? Infinity, pu.ms) } : {}), w: pl.w + (s === 1), l: pl.l + (s === 0), d: pl.d + (s === 0.5),
           // voor gemiddelden: totaal punten, en pogingen van geraden duels
@@ -114,10 +117,10 @@ export function createEngine({ store, words, now = Date.now }) {
       if (!pl) return;
       const entry = { t, k: m.mode === 'ranked' ? 'r' : 'p', id: mid, w: word, o, on: get('players/' + o)?.name || '?', r: [res[u], res[o]],
         me: board(ps[i], get(livePath(mid, u))), op: board(ps[1 - i], get(livePath(mid, o))) };
-      if (m.mode === 'ranked') { entry.d = delta[u]; entry.e = pl.elo; if (bonus[u]) entry.b = bonus[u]; }
+      if (m.mode === 'ranked') { entry.d = delta[u]; entry.e = pl.elo; if (bonus[u]) entry.b = bonus[u]; if (sbonus[u]) entry.sb = sbonus[u]; }
       addHistory(u, entry, m.mode === 'ranked' ? 'elo' : null, pl.elo - (delta[u] || 0), pl.elo);
     });
-    put('matches/' + mid, { ...m, status: 'done', res, ...(m.mode === 'ranked' ? { delta, bonus } : {}), word, doneAt: t });
+    put('matches/' + mid, { ...m, status: 'done', res, ...(m.mode === 'ranked' ? { delta, bonus, sbonus } : {}), word, doneAt: t });
     put('secrets/' + mid, null);
   }
 
@@ -137,15 +140,17 @@ export function createEngine({ store, words, now = Date.now }) {
     const R = pl?.solo ?? START_RATING;
     // solo-reeks: geraden op rij geeft dezelfde bonus; niet geraden of opgeven zet hem op 0
     const streak = solved ? (pl?.soloStreak || 0) + 1 : 0, bonus = solved ? streakBonus(streak) : 0;
-    let delta = soloDelta({ rating: R, wordRating: s.rating, solved, guesses: s.n, ms }) + bonus;
+    const base = soloDelta({ rating: R, wordRating: s.rating, solved, guesses: s.n, ms });
+    const sbonus = pl ? seasonBonus(base, pl.prevSolo, R, pl.seasonSoloLosses || 0) : 0;
+    let delta = base + sbonus + bonus;
     const word = get('secrets/' + id)?.word;
     if (pl) {
       const ns = Math.max(100, R + delta);
       delta = ns - R;
-      put('players/' + s.uid, { ...pl, solo: ns, soloStreak: streak, soloBestStreak: Math.max(pl.soloBestStreak || 0, streak), soloGames: pl.soloGames + 1, soloWins: pl.soloWins + (solved ? 1 : 0), soloBest: Math.max(pl.soloBest || START_RATING, ns), ...(solved ? { soloBestMs: Math.min(pl.soloBestMs ?? Infinity, ms) } : {}) });
-      addHistory(s.uid, { t, k: 's', id, w: word, wr: s.rating, d: ns - R, e: ns, ...(bonus ? { b: bonus } : {}), me: { g: s.guesses || [], p: s.rows, ts: s.ts || [], s: solved, ms } }, 'solo', R, ns);
+      put('players/' + s.uid, { ...pl, solo: ns, seasonSoloGames: (pl.seasonSoloGames || 0) + 1, seasonSoloLosses: (pl.seasonSoloLosses || 0) + (solved ? 0 : 1), soloStreak: streak, soloBestStreak: Math.max(pl.soloBestStreak || 0, streak), soloGames: pl.soloGames + 1, soloWins: pl.soloWins + (solved ? 1 : 0), soloBest: Math.max(pl.soloBest || START_RATING, ns), ...(solved ? { soloBestMs: Math.min(pl.soloBestMs ?? Infinity, ms) } : {}) });
+      addHistory(s.uid, { t, k: 's', id, w: word, wr: s.rating, d: ns - R, e: ns, ...(bonus ? { b: bonus } : {}), ...(sbonus ? { sb: sbonus } : {}), me: { g: s.guesses || [], p: s.rows, ts: s.ts || [], s: solved, ms } }, 'solo', R, ns);
     }
-    const done = { ...s, status: 'done', done: true, solved, ms, delta, bonus, streak, before: R, word };
+    const done = { ...s, status: 'done', done: true, solved, ms, delta, bonus, sbonus, streak, before: R, word };
     put('solos/' + id, done);
     put('secrets/' + id, null);
     return done;
@@ -306,8 +311,39 @@ export function createEngine({ store, words, now = Date.now }) {
   };
 
   /** Klok: duels waarvan de tijd om is afsluiten. Roep dit regelmatig aan. */
+  /* ---------- seizoenen ---------- */
+  // seasons/current = { id, start }; seasons/{id} = { id, start, end, top: { elo: [...], solo: [...] } }
+  // Bij een nieuwe maand: top 3 bewaren (badge), ELO van dit seizoen onthouden voor de inhaalbonus,
+  // en iedereen terug naar START_RATING.
+  function seasonCheck(t) {
+    const id = seasonId(t), cur = get('seasons/current');
+    if (!cur) { put('seasons/current', { id, start: t }); return; }
+    if (cur.id === id) return;
+    const pls = store.entries().filter(([p]) => /^players\/[^/]+$/.test(p)).map(([p, d]) => [p.split('/')[1], d]);
+    const top = {
+      elo: pls.filter(([, p]) => p.seasonGames > 0).sort((a, b) => b[1].elo - a[1].elo).slice(0, 3).map(([uid, p]) => ({ uid, name: p.name, rating: p.elo })),
+      solo: pls.filter(([, p]) => p.seasonSoloGames > 0).sort((a, b) => b[1].solo - a[1].solo).slice(0, 3).map(([uid, p]) => ({ uid, name: p.name, rating: p.solo })),
+    };
+    put('seasons/' + cur.id, { id: cur.id, start: cur.start, end: t, top });
+    for (const [uid, p] of pls) {
+      const badges = [...(p.badges || [])];
+      for (const m of ['elo', 'solo']) top[m].forEach((x, i) => { if (x.uid === uid) badges.push({ s: cur.id, m, p: i + 1 }); });
+      const playedE = p.seasonGames > 0, playedS = p.seasonSoloGames > 0;
+      put('players/' + uid, { ...p, badges, prevElo: playedE ? p.elo : null, prevSolo: playedS ? p.solo : null,
+        elo: START_RATING, solo: START_RATING, seasonGames: 0, seasonSoloGames: 0, seasonLosses: 0, seasonSoloLosses: 0 });
+      if (playedE || playedS) {
+        const h = get('history/' + uid);
+        if (h) put('history/' + uid, { ...h,
+          ...(playedE && h.elo?.length ? { elo: [...h.elo, [t, START_RATING]].slice(-HIST_POINTS) } : {}),
+          ...(playedS && h.solo?.length ? { solo: [...h.solo, [t, START_RATING]].slice(-HIST_POINTS) } : {}) });
+      }
+    }
+    put('seasons/current', { id, start: t });
+  }
+
   function tick() {
     const t = now();
+    seasonCheck(t);
     for (const [path, m] of store.entries()) {
       const s = path.split('/');
       if (s.length !== 2) continue;
@@ -340,4 +376,4 @@ export function createEngine({ store, words, now = Date.now }) {
 }
 
 /** Kan dit pad alleen door de spelmotor geschreven worden? */
-export const engineOnly = path => /^(players|lobby|matches|solos|secrets|history)(\/|$)/.test(path);
+export const engineOnly = path => /^(players|lobby|matches|solos|secrets|history|seasons)(\/|$)/.test(path);

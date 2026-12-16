@@ -6,7 +6,7 @@
 export const DUEL_MS = 180000;    // duur van een duel
 export const K_DUEL = 32;         // ELO K-factor ranked duel
 export const K_SOLO = 40;         // K-factor solo ladder
-export const START_RATING = 1000;
+export const START_RATING = 600;   // iedereen begint (en elk seizoen opnieuw) op 600
 
 /** Patroon per letter: 2 = juiste plek, 1 = zit erin, 0 = zit er niet in. */
 export function evalGuess(guess, answer) {
@@ -83,3 +83,26 @@ export const RANKS = [
   { min: 2000,      id: 'aura',   nl: 'Aura Word Wizard',  en: 'Aura Word Wizard',  color: '#ffe27a' },
 ];
 export const rankOf = rating => { let r = RANKS[0]; for (const x of RANKS) if ((rating ?? START_RATING) >= x.min) r = x; return r; };
+
+/* ---------- seizoenen: elke maand terug naar START_RATING ---------- */
+export const SEASON_BOOST = 2;        // winst × (1 + 2 × afstand) net na de reset
+export const SEASON_MAX_LOSSES = 5;   // na 5 verliezen in het seizoen geen inhaalbonus meer
+export const SEASON_TZ = 'Europe/Brussels';
+
+/** Seizoen-id 'JJJJ-MM' (maand in Belgische tijd). */
+export function seasonId(t) {
+  const p = new Intl.DateTimeFormat('en-CA', { timeZone: SEASON_TZ, year: 'numeric', month: '2-digit' }).formatToParts(new Date(t));
+  return p.find(x => x.type === 'year').value + '-' + p.find(x => x.type === 'month').value;
+}
+
+/** Afstand tot je ELO van vorig seizoen: 1 net na de reset, 0 als je er terug bent. */
+export function seasonGap(prev, now) {
+  if (!prev || prev <= START_RATING) return 0;
+  return Math.max(0, Math.min(1, (prev - now) / (prev - START_RATING)));
+}
+
+/** Inhaalbonus bovenop een ELO-winst (nooit op verlies). */
+export function seasonBonus(gain, prev, now, losses = 0) {
+  if (gain <= 0 || losses >= SEASON_MAX_LOSSES) return 0;
+  return Math.round(gain * SEASON_BOOST * seasonGap(prev, now));
+}

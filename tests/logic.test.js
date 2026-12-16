@@ -90,7 +90,7 @@ test('spelmotor: duel van wachtrij tot ELO, woord blijft geheim', async () => {
   const done = docs.get('matches/' + mid);
   assert.equal(done.status, 'done'); assert.equal(done.word, word);
   assert.equal(done.delta.a, 16); assert.equal(done.delta.b, -16);
-  assert.equal(docs.get('players/a').elo, 1016);
+  assert.equal(docs.get('players/a').elo, 616);
   assert.ok(docs.get('players/a').ptsSum > 2000);
   assert.equal(docs.get('players/a').guessSum, 1);
   // geschiedenis: bord, tijden en ELO-verloop, alleen zelf leesbaar
@@ -98,9 +98,9 @@ test('spelmotor: duel van wachtrij tot ELO, woord blijft geheim', async () => {
   assert.equal(ha.games.length, 1);
   assert.deepEqual(ha.games[0].me.g, [word]); assert.deepEqual(ha.games[0].me.ts, [10_000]);
   assert.equal(ha.games[0].on, 'Bert'); assert.equal(ha.games[0].d, 16);
-  assert.deepEqual(ha.elo.map(x => x[1]), [1000, 1016]);
-  assert.equal(docs.get('players/a').eloPeak, 1016); assert.equal(docs.get('players/a').bestMs, 10_000);
-  assert.equal(docs.get('players/b').eloPeak, 1000);
+  assert.deepEqual(ha.elo.map(x => x[1]), [600, 616]);
+  assert.equal(docs.get('players/a').eloPeak, 616); assert.equal(docs.get('players/a').bestMs, 10_000);
+  assert.equal(docs.get('players/b').eloPeak, 600);
   assert.equal(docs.get('history/b').games[0].op.g[0], word);
   assert.equal(canRead({ uid: 'a', path: 'history/a', getDoc: store.get }), true);
   assert.equal(canRead({ uid: 'b', path: 'history/a', getDoc: store.get }), true, 'profielen zijn openbaar');
@@ -186,7 +186,7 @@ test('herladen: duel en solo hervatten, zelfde klok en gokken', async () => {
   // nieuw solo-potje starten zonder het oude af te maken = verloren
   e.call(A, 'soloStart');
   assert.equal(docs.get('players/a').soloGames, 1); assert.equal(docs.get('players/a').soloWins, 0);
-  assert.ok(docs.get('players/a').solo < 1000);
+  assert.ok(docs.get('players/a').solo < 600);
 });
 
 test('rangen en winstreeks-bonus', async () => {
@@ -217,4 +217,42 @@ test('rangen en winstreeks-bonus', async () => {
   for (const w of ['ghost', 'plumb', 'brick', 'slate', 'crane', 'ghost']) { if (docs.get('solos/' + s.id)?.status !== 'live') break; const word = docs.get('secrets/' + s.id)?.word; e.call(A, 'soloGuess', { id: s.id, word: w === word ? ANS.find(x => x !== word) : w }); }
   const pl = docs.get('players/a');
   assert.equal(pl.soloStreak, 0); assert.equal(pl.soloBestStreak, 4);
+});
+
+test('seizoenen: reset naar 600, top 3, inhaalbonus en herrekenen', async () => {
+  const { seasonBonus, seasonId, seasonGap } = await import('../public/js/game/logic.js');
+  assert.equal(seasonId(Date.parse('2026-12-31T22:59:00Z')), '2026-12');
+  assert.equal(seasonId(Date.parse('2026-12-31T23:01:00Z')), '2027-01'); // Belgische tijd
+  assert.equal(seasonGap(1400, 600), 1); assert.equal(seasonGap(1400, 1000), 0.5); assert.equal(seasonGap(1400, 1500), 0);
+  assert.equal(seasonBonus(16, 1400, 600, 0), 32); assert.equal(seasonBonus(16, 1400, 1000, 0), 16);
+  assert.equal(seasonBonus(16, 1400, 600, 5), 0); assert.equal(seasonBonus(-16, 1400, 600, 0), 0); assert.equal(seasonBonus(16, null, 600, 0), 0);
+
+  const { createEngine } = await import('../public/js/game/engine.js');
+  const docs = new Map(); let t = Date.parse('2026-12-20T12:00:00Z');
+  const store = { get: p => docs.get(p) ?? null, put: (p, d) => (d == null ? docs.delete(p) : docs.set(p, structuredClone(d))), entries: () => [...docs] };
+  const ANS = ['crane', 'ghost', 'plumb', 'brick', 'slate'];
+  const e = createEngine({ store, words: { VALID: new Set(ANS), ANS, wordRating: () => 700 }, now: () => t });
+  const A = { uid: 'a', name: 'Anna' }, B = { uid: 'b', name: 'Bob' };
+  e.call(A, 'hello'); e.call(B, 'hello'); e.tick();
+  assert.equal(docs.get('seasons/current').id, '2026-12');
+  for (let i = 0; i < 3; i++) { t += 60_000; const s = e.call(A, 'soloStart'); t += 10_000; e.call(A, 'soloGuess', { id: s.id, word: docs.get('secrets/' + s.id).word }); }
+  const before = docs.get('players/a').solo;
+  t = Date.parse('2027-01-01T00:00:05+01:00'); e.tick();
+  const pa = docs.get('players/a'), pb = docs.get('players/b');
+  assert.equal(docs.get('seasons/current').id, '2027-01');
+  assert.deepEqual(docs.get('seasons/2026-12').top.solo.map(x => x.uid), ['a']);
+  assert.deepEqual(pa.badges, [{ s: '2026-12', m: 'solo', p: 1 }]);
+  assert.equal(pa.solo, 600); assert.equal(pa.prevSolo, before); assert.equal(pa.prevElo, null); assert.equal(pb.prevSolo, null);
+  // eerste solo na de reset: inhaalbonus
+  const s = e.call(A, 'soloStart'); t += 10_000;
+  const r = e.call(A, 'soloGuess', { id: s.id, word: docs.get('secrets/' + s.id).word });
+  assert.ok(r.sbonus > 0, 'inhaalbonus');
+
+  // herrekenen vanaf 600
+  const { replayFrom600 } = await import('../server/migrations.js');
+  docs.set('players/a', { ...docs.get('players/a'), solo: 1234 });
+  const out = replayFrom600({ get: store.get, put: store.put, entries: store.entries }, t);
+  assert.equal(out.replayed, 4);
+  assert.ok(docs.get('players/a').solo > 600 && docs.get('players/a').solo < 1234);
+  assert.equal(docs.get('history/a').solo.at(-1)[1], docs.get('players/a').solo);
 });

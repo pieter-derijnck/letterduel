@@ -11,7 +11,7 @@ import { $, esc, fmt, modal, closeModal } from './ui/dom.js';
 import { planBotGame, botState } from './game/bot.js';
 import { t, lang, setLang, applyStatic, onLangChange, errText, dec1 } from './i18n.js';
 import { explainHtml, pointsLine } from './explain.js';
-import { rankBadge } from './ranks.js';
+import { rankBadge, seasonLine, seasonBadges } from './ranks.js';
 import { rankOf } from './game/logic.js';
 import { setupHistory, renderHistory } from './history.js';
 
@@ -170,12 +170,13 @@ function renderMe() {
     : t('stats.noDuels');
   $('soloStats').textContent = me.soloGames ? t('stats.solo', { n: me.soloGames, w: me.soloWins, b: me.soloBest }) : t('stats.noSolo');
 }
-function lbList() { return [...players.entries()].filter(([, p]) => lbMode === 'elo' ? p.games > 0 : p.soloGames > 0).sort((a, b) => b[1][lbMode] - a[1][lbMode]); }
+function lbList() { return [...players.entries()].filter(([, p]) => lbMode === 'elo' ? (p.seasonGames ?? p.games) > 0 : (p.seasonSoloGames ?? p.soloGames) > 0).sort((a, b) => b[1][lbMode] - a[1][lbMode]); }
 function renderLB() {
+  $('lbSeason').textContent = seasonLine();
   const q = $('lbSearch').value.trim().toLowerCase();
   const list = lbList().map((e, i) => [...e, i + 1]).filter(([, p]) => !q || p.nameL?.includes(q) || p.name.toLowerCase().includes(q));
   $('lb').innerHTML = list.length
-    ? list.map(([id, p, rk]) => `<a class="lbrow${id === myId ? ' me' : ''}" href="${profLink(id)}" data-id="${esc(id)}"><span class="rk">${rk}</span><span class="nm">${esc(p.name)}${rankBadge(p[lbMode], 'sm')}</span><span class="v">${esc(p[lbMode])}</span></a>`).join('')
+    ? list.map(([id, p, rk]) => `<a class="lbrow${id === myId ? ' me' : ''}" href="${profLink(id)}" data-id="${esc(id)}"><span class="rk">${rk}</span><span class="nm">${esc(p.name)}${seasonBadges(p, lbMode, true)}${rankBadge(p[lbMode], 'sm')}</span><span class="v">${esc(p[lbMode])}</span></a>`).join('')
     : `<p class="empty">${t(myId && !playersLoaded ? 'lb.loading' : q ? 'fr.noPlayers' : 'lb.empty')}</p>`;
   markSelected();
 }
@@ -312,12 +313,13 @@ async function showMatchResult(m) {
   showResult({
     word: m.word || '?', oppName: pname(o), A: m.res?.[myId] ?? 0, B: m.res?.[o] ?? 0,
     pa: a?.exists ? a.data() : null, pb: b?.exists ? b.data() : null,
-    note: m.mode === 'ranked' ? deltaNote(delta, 'ELO', m.bonus?.[myId], null, m.elo?.[myId]) : `<div class="lbl">${t('res.noElo')}</div>`,
+    note: m.mode === 'ranked' ? deltaNote(delta, 'ELO', m.bonus?.[myId], null, m.elo?.[myId], m.sbonus?.[myId]) : `<div class="lbl">${t('res.noElo')}</div>`,
   });
 }
 /** ELO-verandering, met reeksbonus en een eventuele nieuwe rang. */
-function deltaNote(delta, unit, bonus, streak, before) {
+function deltaNote(delta, unit, bonus, streak, before, sbonus) {
   let h = `<div class="delta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '+' : ''}${delta} ${unit}</div>`;
+  if (sbonus) h += `<div class="lbl seasonNote">${t('season.bonus', { b: sbonus })}</div>`;
   if (bonus) h += `<div class="lbl streakNote">${streak ? t('rank.bonus', { b: bonus, n: streak }) : t('rank.bonusShort', { b: bonus })}</div>`;
   if (before != null && rankOf(before) !== rankOf(before + delta)) h += `<div class="lbl rankUp">${t('rank.newRank')} ${rankBadge(before + delta)}</div>`;
   return h;
@@ -628,7 +630,7 @@ $('soloBtn').onclick = async () => {
 function soloResult(r) {
   const delta = r?.delta ?? 0;
   modal(`<h2>${r?.solved ? t('solo.solvedIn', { n: r.n }) : t('solo.notSolved')}</h2><div class="lbl">${t('res.word')} <b style="color:var(--ink)">${esc((r?.word || '?').toUpperCase())}</b> · ${t('solo.wordRating')} ${esc(r?.rating ?? game.rating)} · ${dec1((r?.ms ?? game.ms) / 1000)} s</div>
-  ${deltaNote(delta, 'solo-ELO', r?.bonus, r?.streak, r?.before)}
+  ${deltaNote(delta, 'solo-ELO', r?.bonus, r?.streak, r?.before, r?.sbonus)}
   <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="go" id="again">${t('solo.again')}</button><button class="ghost" id="okBtn">${t('solo.done')}</button></div>`);
   $('okBtn').onclick = () => { closeModal(); endGame(); };
   $('again').onclick = () => { closeModal(); endGame(); setTimeout(() => $('soloBtn').click(), 50); };
