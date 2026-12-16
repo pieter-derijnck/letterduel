@@ -6,7 +6,7 @@
  */
 import { connect } from './api/index.js';
 import { loadWords } from './game/words.js';
-import { DUEL_MS, START_RATING, evalGuess, points } from './game/logic.js';
+import { DUEL_MS, START_RATING, evalGuess, points, dayId, dailyOrder } from './game/logic.js';
 import { $, esc, fmt, modal, closeModal } from './ui/dom.js';
 import { planBotGame, botState } from './game/bot.js';
 import { t, lang, setLang, applyStatic, onLangChange, errText, dec1 } from './i18n.js';
@@ -371,13 +371,13 @@ function say(t) { $('msg').textContent = t; }
 function newGame(o) {
   game = { guesses: [], pats: [], cur: '', done: false, start: 0, timer: null, ...o };
   buildBoard(); show('game'); say('');
-  $('gPts').textContent = ''; $('side').hidden = game.mode === 'solo';
+  $('gPts').textContent = ''; $('side').hidden = soloLike(game);
   setModeLabel();
   $('quitBtn').hidden = false; $('clock').classList.remove('low'); $('clockLbl').textContent = '';
 }
 function setModeLabel() {
   if (!game) return;
-  $('gMode').textContent = game.mode === 'solo' ? t('g.solo', { r: game.rating }) : game.mode === 'ranked' ? t('g.ranked') : game.mode === 'bot' ? t('g.bot', { lvl: t('bot.' + game.level) }) : t('g.private');
+  $('gMode').textContent = game.mode === 'daily' ? t('g.daily') : game.mode === 'solo' ? t('g.solo', { r: game.rating }) : game.mode === 'ranked' ? t('g.ranked') : game.mode === 'bot' ? t('g.bot', { lvl: t('bot.' + game.level) }) : t('g.private');
 }
 function setClockLbl() {
   const g = game; if (!g?.clockKind) return;
@@ -434,7 +434,7 @@ async function resumeDuel(m) {
 }
 async function resumeSolo() {
   const r = await db.game('soloResume').catch(() => null);
-  if (!r?.id || game) return;
+  if (!r?.id || game) return resumeDaily();
   newGame({ mode: 'solo', sid: r.id, rating: r.rating });
   restoreBoard(r.guesses, r.rows);
   say(t('solo.resumed')); begin(r.elapsed);
@@ -531,7 +531,7 @@ function begin(elapsed = 0) {
   game.start = performance.now() - elapsed; game.live = true;
   game.timer = setInterval(() => {
     const el = performance.now() - game.start;
-    if (game.mode === 'solo') { $('clock').textContent = fmt(el); return; }
+    if (soloLike(game)) { $('clock').textContent = fmt(el); return; }
     // De klok blijft lopen tot het duel om is, ook als jij al klaar bent (dan kijk je mee).
     const left = DUEL_MS - el;
     $('clock').textContent = fmt(left); $('clock').classList.toggle('low', left < 30000);
@@ -562,7 +562,7 @@ async function submit() {
   } else {
     // De server kent het woord en geeft alleen het kleurpatroon terug.
     g.busy = true;
-    try { r = g.mode === 'solo' ? await db.game('soloGuess', { id: g.sid, word }) : await db.game('guess', { mid: g.mid, word }); }
+    try { r = g.mode === 'daily' ? await db.game('dailyGuess', { word }) : g.mode === 'solo' ? await db.game('soloGuess', { id: g.sid, word }) : await db.game('guess', { mid: g.mid, word }); }
     catch (err) {
       g.busy = false;
       if (err.code === 'invalid_word') return reject(t('g.invalid'));
@@ -592,6 +592,11 @@ async function finish(solved, left, r) {
   const g = game;
   g.done = true; g.live = false;
   g.ms = Math.round(performance.now() - g.start); $('quitBtn').hidden = true;
+  if (g.mode === 'daily') {
+    clearInterval(g.timer);
+    if (left) { try { r = await db.game('dailyQuit'); } catch (err) { return say(t('err.generic') + errText(err)); } }
+    return dailyResult(r);
+  }
   if (g.mode === 'solo') {
     clearInterval(g.timer);
     if (left) { try { r = await db.game('soloQuit', { id: g.sid }); } catch (err) { return say(t('err.generic') + errText(err)); } }
@@ -615,8 +620,8 @@ function endGame() {
 }
 $('quitBtn').onclick = () => {
   if (!game || game.done) return;
-  if (!game.live && game.mode !== 'solo') return;
-  modal(`<h2>${t('quit.title')}</h2><p class="sub" style="margin:0">${game.mode === 'solo' ? t('quit.solo') : t('quit.duel')}</p><div class="row" style="display:flex;gap:10px"><button class="go" id="qy">${t('quit.yes')}</button><button class="ghost" id="qn">${t('quit.no')}</button></div>`);
+  if (!game.live && !soloLike(game)) return;
+  modal(`<h2>${t('quit.title')}</h2><p class="sub" style="margin:0">${game.mode === 'daily' ? t('quit.daily') : game.mode === 'solo' ? t('quit.solo') : t('quit.duel')}</p><div class="row" style="display:flex;gap:10px"><button class="go" id="qy">${t('quit.yes')}</button><button class="ghost" id="qn">${t('quit.no')}</button></div>`);
   $('qy').onclick = () => { closeModal(); if (game && !game.done && !game.busy) finish(false, true); };
   $('qn').onclick = closeModal;
 };
@@ -640,6 +645,61 @@ $('soloBtn').onclick = async () => {
   } catch (err) { toast(t('solo.fail') + errText(err)); }
   finally { $('soloBtn').disabled = false; }
 };
+/* ---------- woord van de dag ---------- */
+const soloLike = g => g?.mode === 'solo' || g?.mode === 'daily';
+let dailyDate = null, dailyDoc = null, dailyUnsub = null;
+function dailySub() {
+  const d = dayId(Date.now());
+  if (d === dailyDate && dailyUnsub) return;
+  dailyUnsub?.(); dailyDate = d; dailyDoc = null;
+  dailyUnsub = db.doc('daily/' + d).onSnapshot(s => { dailyDoc = s.exists ? s.data() : null; renderDaily(); }, () => {});
+  renderDaily();
+}
+const dailyRows = () => Object.entries(dailyDoc?.results || {}).map(([uid, r]) => ({ uid, ...r })).sort(dailyOrder);
+const dailyTxt = r => r.solved ? t('daily.res', { n: r.n, s: r.ms < 60000 ? dec1(r.ms / 1000) + ' s' : fmt(r.ms) }) : t('daily.fail');
+function untilMidnight() {
+  const now = Date.now(); let m = 0; while (dayId(now + (m + 1) * 60000) === dayId(now) && m < 1500) m += 1;
+  return m >= 60 ? Math.floor(m / 60) + (lang === 'nl' ? 'u' : 'h') + String(m % 60).padStart(2, '0') : m + ' min';
+}
+function renderDaily() {
+  if (!$('dailyList')) return;
+  const rows = dailyRows(), k = rows.findIndex(r => r.uid === myId), mine = rows[k];
+  $('dailyBtn').hidden = !!mine;
+  $('dailyInfo').textContent = mine ? t('daily.played', { r: dailyTxt(mine), k: k + 1, n: rows.length, h: untilMidnight() }) : t('daily.text');
+  const top = rows.slice(0, 10); if (k >= 10) top.push(mine);
+  $('dailyList').innerHTML = rows.length ? top.map(r => `<li class="${r.uid === myId ? 'me' : ''}"><span class="rk">${rows.indexOf(r) + 1}</span><a class="nm" href="${profLink(r.uid)}">${esc(r.name)}</a><span class="grid">${(r.rows || []).map(p => `<i>${[...p].map(c => `<b class="c${c}"></b>`).join('')}</i>`).join('')}</span><span class="v">${esc(dailyTxt(r))}</span></li>`).join('')
+    : `<li class="empty">${t('daily.none')}</li>`;
+}
+setInterval(() => { if (db && myId) { dailySub(); renderDaily(); } }, 60000);
+$('dailyBtn').onclick = async () => {
+  if (game || !me) return;
+  $('dailyBtn').disabled = true;
+  try {
+    const r = await db.game('dailyStart');
+    newGame({ mode: 'daily', date: r.date }); restoreBoard(r.guesses, r.rows);
+    say(r.guesses.length ? t('daily.resumed') : t('solo.hint')); begin(r.elapsed);
+  } catch (err) { toast(t('err.generic') + errText(err)); }
+  finally { $('dailyBtn').disabled = false; }
+};
+async function resumeDaily() {
+  const r = await db.game('dailyState').catch(() => null);
+  if (!r?.live || game) return;
+  newGame({ mode: 'daily', date: r.date }); restoreBoard(r.live.guesses, r.live.rows);
+  say(t('daily.resumed')); begin(r.live.elapsed);
+}
+function dailyResult(r) {
+  const g = game, emoji = { 0: '⬛', 1: '🟨', 2: '🟩' };
+  const share = `Letterduel ${r?.date || g.date} ${r?.solved ? r.n : 'X'}/6 ⏱${fmt(r?.ms ?? g.ms)}\n` + g.pats.map(p => [...p].map(c => emoji[c]).join('')).join('\n');
+  const rows = dailyRows(), k = rows.findIndex(x => x.uid === myId);
+  modal(`<h2>${r?.solved ? t('solo.solvedIn', { n: r.n }) : t('solo.notSolved')}</h2><div class="lbl">${t('daily.title')} · ${t('res.word')} <b style="color:var(--ink)">${esc((r?.word || '?').toUpperCase())}</b> · ${dec1((r?.ms ?? g.ms) / 1000)} s</div>
+  ${k >= 0 ? `<div class="delta up">${t('daily.rank', { k: k + 1, n: rows.length })}</div>` : ''}
+  <div class="resBtns"><button class="ghost" id="shareBtn">${t('daily.share')}</button><button class="go" id="okBtn">${t('solo.done')}</button></div>`);
+  $('okBtn').onclick = () => { closeModal(); endGame(); };
+  $('shareBtn').onclick = () => navigator.clipboard?.writeText(share).then(() => { $('shareBtn').textContent = t('daily.copied'); }, () => {});
+  // de daglijst komt binnen via de snapshot; rang bijwerken zodra die er is
+  setTimeout(() => { const rs = dailyRows(), kk = rs.findIndex(x => x.uid === myId); const el = document.querySelector('#overlay .delta'); if (kk >= 0 && el) el.textContent = t('daily.rank', { k: kk + 1, n: rs.length }); else if (kk >= 0 && !el) document.querySelector('#overlay h2')?.insertAdjacentHTML('afterend', `<div class="delta up">${t('daily.rank', { k: kk + 1, n: rs.length })}</div>`); }, 1200);
+}
+
 function soloResult(r) {
   const delta = r?.delta ?? 0;
   modal(`<h2>${r?.solved ? t('solo.solvedIn', { n: r.n }) : t('solo.notSolved')}</h2><div class="lbl">${t('res.word')} <b style="color:var(--ink)">${esc((r?.word || '?').toUpperCase())}</b> · ${t('solo.wordRating')} ${esc(r?.rating ?? game.rating)} · ${dec1((r?.ms ?? game.ms) / 1000)} s</div>
@@ -655,6 +715,7 @@ function startSession(user) {
   clearAutofill(); setTimeout(clearAutofill, 800); setTimeout(clearAutofill, 2500);
   setTimeout(() => { profileId = undefined; route(); }, 0);
   // Profiel aanmaken of bijwerken doet de spelmotor.
+  dailySub();
   db.game('hello').then(() => resumeSolo()).catch(err => { $('warn').hidden = false; $('warn').textContent = t('warn.profile') + errText(err); });
   unsubs.push(
     db.doc('players/' + myId).onSnapshot(s => {

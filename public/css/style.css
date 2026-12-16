@@ -271,3 +271,16 @@ main:has(#v-ranglijst:not([hidden])){max-width:1500px}
 .resBtns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .resBtns button{flex:1}
 header .sound{min-height:36px;padding:0 10px;background:transparent;border:2px solid var(--line);font-size:16px}
+
+/* woord van de dag */
+.dlist{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.dlist li{display:grid;grid-template-columns:22px 1fr auto auto;gap:8px;align-items:center}
+.dlist li.me .nm{color:var(--near)}
+.dlist li.empty{display:block;color:var(--mute);font-style:italic}
+.dlist .rk{color:var(--mute);text-align:right}
+.dlist .nm{color:var(--ink);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dlist .v{color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dlist .grid{display:flex;flex-direction:column;gap:1px}
+.dlist .grid i{display:flex;gap:1px}
+.dlist .grid b{width:6px;height:6px;border-radius:1px;background:var(--miss)}
+.dlist .grid b.c1{background:var(--near)}.dlist .grid b.c2{background:var(--ok)}

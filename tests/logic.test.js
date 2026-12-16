@@ -273,3 +273,29 @@ test('rematch: zelfde modus, twee keer vragen start het duel', async () => {
   assert.equal(r2.mid, r1.mid); assert.equal(r2.live, true); assert.equal(docs.get('matches/' + r1.mid).status, 'live');
   assert.throws(() => e.call({ uid: 'c', name: 'C' }, 'challenge', { to: 'b', rematch: 'old' }));
 });
+
+test('woord van de dag: zelfde woord, één keer per dag, daglijst', async () => {
+  const { createEngine } = await import('../public/js/game/engine.js');
+  const { dailyOrder, dayId } = await import('../public/js/game/logic.js');
+  const docs = new Map(); let t = Date.parse('2026-12-20T10:00:00Z');
+  const store = { get: p => docs.get(p) ?? null, put: (p, d) => (d == null ? docs.delete(p) : docs.set(p, structuredClone(d))), entries: () => [...docs] };
+  const ANS = ['crane', 'ghost', 'plumb', 'brick', 'slate'];
+  const e = createEngine({ store, words: { VALID: new Set(ANS), ANS, wordRating: () => 700 }, now: () => t });
+  const A = { uid: 'a', name: 'Anna' }, B = { uid: 'b', name: 'Bob' };
+  e.call(A, 'hello'); e.call(B, 'hello');
+  const date = dayId(t);
+  e.call(A, 'dailyStart'); e.call(B, 'dailyStart');
+  const w = docs.get('secrets/daily_' + date).word, other = ANS.find(x => x !== w);
+  t += 5000; e.call(A, 'dailyGuess', { word: other });
+  // herladen: zelfde poging terug
+  const st = e.call(A, 'dailyState'); assert.equal(st.live.guesses.length, 1);
+  t += 5000; const ra = e.call(A, 'dailyGuess', { word: w });
+  assert.equal(ra.solved, true); assert.equal(ra.n, 2); assert.equal(ra.word, w);
+  t += 1000; const rb = e.call(B, 'dailyGuess', { word: w });
+  assert.equal(rb.n, 1);
+  assert.throws(() => e.call(A, 'dailyStart'), /al/);
+  const list = Object.entries(docs.get('daily/' + date).results).map(([u, r]) => ({ u, ...r })).sort(dailyOrder);
+  assert.deepEqual(list.map(x => x.u), ['b', 'a']);
+  // opgeven telt als niet geraden, achteraan
+  t = Date.parse('2026-12-21T10:00:00Z'); e.call(A, 'dailyStart'); assert.equal(e.call(A, 'dailyQuit').solved, false);
+});

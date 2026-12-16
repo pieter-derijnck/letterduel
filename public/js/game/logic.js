@@ -106,3 +106,11 @@ export function seasonBonus(gain, prev, now, losses = 0) {
   if (gain <= 0 || losses >= SEASON_MAX_LOSSES) return 0;
   return Math.round(gain * SEASON_BOOST * seasonGap(prev, now));
 }
+
+/* ---------- woord van de dag ---------- */
+/** Dag-id 'JJJJ-MM-DD' in Belgische tijd: om middernacht komt er een nieuw woord. */
+export function dayId(t) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: SEASON_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+}
+/** Volgorde van de daglijst: geraden eerst, dan minder pogingen, dan sneller. */
+export const dailyOrder = (a, b) => (b.solved - a.solved) || (a.solved ? a.n - b.n : 0) || a.ms - b.ms;

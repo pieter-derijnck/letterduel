@@ -20,7 +20,7 @@
  *   solos/{id}                    solo-potje
  *   secrets/{id}                  het geheime woord (nooit leesbaar voor spelers)
  */
-import { DUEL_MS, START_RATING, evalGuess, points, eloDelta, soloDelta, streakBonus, seasonBonus, seasonId } from './logic.js';
+import { DUEL_MS, START_RATING, evalGuess, points, eloDelta, soloDelta, streakBonus, seasonBonus, seasonId, dayId } from './logic.js';
 import { newId, parentOf } from '../api/query.js';
 
 export const QUEUE_MS = 60000;        // hoe lang een plek in de wachtrij geldig is zonder vernieuwen
@@ -278,6 +278,38 @@ export function createEngine({ store, words, now = Date.now }) {
       return { ok: true };
     },
 
+    /** Woord van de dag: iedereen hetzelfde woord, één poging per dag, telt niet voor ELO. */
+    dailyState({ uid }) {
+      const date = dayId(now()), res = get('daily/' + date)?.results?.[uid] || null, p = get(dPlay(uid));
+      return { date, result: res, live: p && p.date === date && !res ? { guesses: p.guesses, rows: p.rows, elapsed: now() - p.start } : null };
+    },
+    dailyStart({ uid }) {
+      const pl = player(uid), t = now(), date = dayId(t);
+      if (get('daily/' + date)?.results?.[uid]) fail('done', 'je speelde het woord van vandaag al');
+      const p = get(dPlay(uid));
+      if (p && p.date === date) return { date, guesses: p.guesses, rows: p.rows, elapsed: t - p.start };
+      if (p) finishDaily(uid, p, false); // nog een potje van gisteren open
+      if (!get('secrets/daily_' + date)) put('secrets/daily_' + date, { word: duelWord() });
+      if (!get('daily/' + date)) put('daily/' + date, { date, results: {} });
+      put(dPlay(uid), { date, name: pl.name, start: t, rows: [], guesses: [], ts: [] });
+      return { date, guesses: [], rows: [], elapsed: 0 };
+    },
+    dailyGuess({ uid, word }) {
+      const p = get(dPlay(uid));
+      if (!p) fail('not_found', 'geen woord van de dag bezig');
+      if (typeof word !== 'string' || !/^[a-z]{5}$/.test(word) || !VALID.has(word)) fail('invalid_word', 'geen geldig woord');
+      const pattern = evalGuess(word, get('secrets/daily_' + p.date).word);
+      const next = { ...p, rows: [...p.rows, pattern], guesses: [...p.guesses, word], ts: [...p.ts, now() - p.start] };
+      if (pattern === '22222' || next.rows.length === 6) return { pattern, ...finishDaily(uid, next, pattern === '22222') };
+      put(dPlay(uid), next);
+      return { pattern, done: false };
+    },
+    dailyQuit({ uid }) {
+      const p = get(dPlay(uid));
+      if (!p) fail('not_found');
+      return finishDaily(uid, p, false);
+    },
+
     /** Solo: de motor kiest een woord dat past bij je solo-rating. */
     soloStart({ uid }) {
       const pl = player(uid), R = pl.solo ?? START_RATING, t = now();
@@ -328,6 +360,19 @@ export function createEngine({ store, words, now = Date.now }) {
   };
 
   /** Klok: duels waarvan de tijd om is afsluiten. Roep dit regelmatig aan. */
+  /* ---------- woord van de dag ---------- */
+  // daily/{datum} = { date, results: { uid: { name, n, ms, solved, rows, at } } } (leesbaar, alleen kleuren)
+  // secrets/daily_{datum} = het woord, secrets/dplay_{uid} = je lopende poging (niet leesbaar)
+  const dPlay = uid => 'secrets/dplay_' + uid;
+  function finishDaily(uid, p, solved) {
+    const t = now(), ms = Math.max(0, Math.min(t - p.start, SOLO_MAX_MS));
+    const doc = get('daily/' + p.date) || { date: p.date, results: {} };
+    const res = { name: get('players/' + uid)?.name || p.name, n: p.rows.length, ms: solved ? (p.ts.at(-1) ?? ms) : ms, solved, rows: p.rows, at: t };
+    put('daily/' + p.date, { ...doc, results: { ...doc.results, [uid]: res } });
+    put(dPlay(uid), null);
+    return { done: true, solved, n: res.n, ms: res.ms, word: get('secrets/daily_' + p.date)?.word, date: p.date };
+  }
+
   /* ---------- seizoenen ---------- */
   // seasons/current = { id, start }; seasons/{id} = { id, start, end, top: { elo: [...], solo: [...] } }
   // Bij een nieuwe maand: top 3 bewaren (badge), ELO van dit seizoen onthouden voor de inhaalbonus,
@@ -375,6 +420,8 @@ export function createEngine({ store, words, now = Date.now }) {
         put(path, { ...m, status: 'expired' });
       } else if (s[0] === 'solos' && m.status === 'live' && t - m.start > SOLO_MAX_MS) {
         finishSolo(s[1], m, false);
+      } else if (s[0] === 'secrets' && s[1].startsWith('dplay_') && t - m.start > SOLO_MAX_MS) {
+        finishDaily(s[1].slice(6), m, false);
       }
     }
   }
@@ -393,4 +440,4 @@ export function createEngine({ store, words, now = Date.now }) {
 }
 
 /** Kan dit pad alleen door de spelmotor geschreven worden? */
-export const engineOnly = path => /^(players|lobby|matches|solos|secrets|history|seasons)(\/|$)/.test(path);
+export const engineOnly = path => /^(players|lobby|matches|solos|secrets|history|seasons|daily)(\/|$)/.test(path);
