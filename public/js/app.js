@@ -58,7 +58,7 @@ function profState() {
 }
 function renderProfile() { renderHistory(profState()); markSelected(); }
 addEventListener('hashchange', route);
-route();
+// De eerste route() staat onderaan, als alle functies en variabelen bestaan.
 
 /* ---------- inloggen ---------- */
 function askLogin(err = '') {
@@ -167,7 +167,7 @@ function renderMe() {
     : t('stats.noDuels');
   $('soloStats').textContent = me.soloGames ? t('stats.solo', { n: me.soloGames, w: me.soloWins, b: me.soloBest }) : t('stats.noSolo');
 }
-const lbList = () => [...players.entries()].filter(([, p]) => lbMode === 'elo' ? p.games > 0 : p.soloGames > 0).sort((a, b) => b[1][lbMode] - a[1][lbMode]);
+function lbList() { return [...players.entries()].filter(([, p]) => lbMode === 'elo' ? p.games > 0 : p.soloGames > 0).sort((a, b) => b[1][lbMode] - a[1][lbMode]); }
 function renderLB() {
   const q = $('lbSearch').value.trim().toLowerCase();
   const list = lbList().map((e, i) => [...e, i + 1]).filter(([, p]) => !q || p.nameL?.includes(q) || p.name.toLowerCase().includes(q));
@@ -589,6 +589,7 @@ function soloResult(r) {
 /* ---------- sessie ---------- */
 function startSession(user) {
   myId = user.uid; me = null; renderMe();
+  clearAutofill(); setTimeout(clearAutofill, 800); setTimeout(clearAutofill, 2500);
   setTimeout(() => { profileId = undefined; route(); }, 0);
   // Profiel aanmaken of bijwerken doet de spelmotor.
   db.game('hello').catch(err => { $('warn').hidden = false; $('warn').textContent = t('warn.profile') + errText(err); });
@@ -625,6 +626,12 @@ document.querySelectorAll('[data-explain]').forEach(a => {
   a.onclick = e => { e.preventDefault(); modal(explainHtml(a.dataset.explain) + `<button class="go" id="okBtn">${t('res.next')}</button>`); $('okBtn').onclick = closeModal; };
 });
 
+/** Browsers vullen soms je spelersnaam in een zoekveld in (autofill): leegmaken. */
+function clearAutofill() {
+  // Net na het inloggen heeft de speler nog niets getypt in deze zoekvelden.
+  for (const id of ['lbSearch', 'search']) $(id).value = '';
+  renderLB(); renderSearch();
+}
 async function boot() {
   try {
     ({ VALID, ANS } = await loadWords());
@@ -643,5 +650,6 @@ $('lbSearch').oninput = renderLB;
 $('tDuel').onclick = () => { lbMode = 'elo'; $('tDuel').classList.add('on'); $('tSolo').classList.remove('on'); renderLB(); renderProfile(); };
 $('tSolo').onclick = () => { lbMode = 'solo'; $('tSolo').classList.add('on'); $('tDuel').classList.remove('on'); renderLB(); renderProfile(); };
 renderLB(); renderFriends(); renderMatches();
-setupHistory(profState); renderProfile();
+setupHistory(profState);
+route(); renderProfile();
 boot();
