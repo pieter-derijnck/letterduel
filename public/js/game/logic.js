@@ -134,7 +134,7 @@ export const ACH = [
   { id: 'duels', icon: '⚔️', v: p => p.games || 0, lv: [1, 10, 25, 50, 100, 250, 500, 1000], nl: ['Veteraan', 'Speel {n} ranked duels'], en: ['Veteran', 'Play {n} ranked duels'] },
   { id: 'solos', icon: '📚', v: p => p.soloGames || 0, lv: [1, 10, 25, 50, 100, 250, 500, 1000], nl: ['Boekenwurm', 'Speel {n} solo-potjes'], en: ['Bookworm', 'Play {n} solo games'] },
   { id: 'daily', icon: '📅', v: cnt('daily'), lv: [1, 3, 7, 14, 30, 60, 100, 365], nl: ['Dagelijkse kost', 'Speel {n}× het woord van de dag'], en: ['Daily habit', 'Play the word of the day {n}×'] },
-  { id: 'rating', icon: '🧙', v: p => Math.max(p.eloPeak || 0, p.soloBest || 0, p.elo || 0, p.solo || 0), lv: [700, 800, 1000, 1200, 1400, 1600, 1800, 2000], nl: ['Aura Word Wizard', 'Haal {n} ELO of solo-ELO'], en: ['Aura Word Wizard', 'Reach {n} ELO or solo ELO'] },
+  { id: 'rating', icon: '🧙', v: p => Math.max(p.eloPeak || 0, p.soloBest || 0, p.elo || 0, p.solo || 0), lv: [700, 800, 1000, 1200, 1400, 1600, 1800, 2000], nl: ['Klimmer', 'Haal {n} ELO of solo-ELO (level 8 = Aura Word Wizard)'], en: ['Climber', 'Reach {n} ELO or solo ELO (level 8 = Aura Word Wizard)'] },
   // extra (achter "toon meer")
   { id: 'sixth', x: 1, icon: '😅', v: cnt('sixth'), lv: [1, 3, 5, 10, 20, 35, 50, 100], nl: ['Net op tijd', 'Raad {n}× een woord bij je 6e poging'], en: ['Just in time', 'Solve a word on your 6th guess {n}×'] },
   { id: 'greens', x: 1, icon: '🟩', v: cnt('greens'), lv: [10, 50, 100, 250, 500, 1000, 2500, 5000], nl: ['Groene vingers', 'Kleur {n} letters groen'], en: ['Green fingers', 'Turn {n} letters green'] },
