@@ -2,7 +2,7 @@
  * Rangen in beeld: badge naast namen en de kleuren van de ELO-grafiek.
  * De rangen zelf (grenzen, namen, kleuren) staan in game/logic.js.
  */
-import { RANKS, rankOf, seasonId } from './game/logic.js';
+import { RANKS, rankOf, seasonId, ACH, ACH_LEVELS, achLevel, showcase } from './game/logic.js';
 import { lang, t } from './i18n.js';
 import { esc } from './ui/dom.js';
 
@@ -46,3 +46,36 @@ export function seasonBadges(p, mode, short = false) {
   if (short) return `<span class="sb" title="${esc(b.map(x => t('season.badge', { p: x.p, m: x.m === 'elo' ? 'Duel' : 'Solo', s: seasonName(x.s) })).join(' · '))}">${MEDAL[b[0].p - 1]}</span>`;
   return b.map(x => `<span class="sbadge p${x.p}">${MEDAL[x.p - 1]} ${esc(t('season.badge', { p: x.p, m: x.m === 'elo' ? 'Duel' : 'Solo', s: seasonName(x.s) }))}</span>`).join('');
 }
+
+/* ---------- achievements ---------- */
+const LV = ['', 'Brons', 'Zilver', 'Goud', 'Platina', 'Smaragd', 'Saffier', 'Amethist', 'Legende'];
+const LV_EN = ['', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Emerald', 'Sapphire', 'Amethyst', 'Legend'];
+export const levelName = l => (lang === 'nl' ? LV : LV_EN)[l] || '';
+export const achText = (a, n) => [a[lang][0], a[lang][1].replace('{n}', n)];
+
+/** Uitleg bij een achievement voor speler p: level, wat je haalde en wat het volgende level vraagt. */
+export function achTip(a, p) {
+  const l = achLevel(a, p), v = a.v(p), next = a.lv[l];
+  const [name] = achText(a, 0);
+  const lvl = l ? `${t('ach.level', { l })} (${levelName(l)})` : t('ach.locked');
+  const now = l ? achText(a, a.lv[l - 1])[1] : '';
+  const nxt = next != null ? t('ach.next', { d: achText(a, next)[1], v, n: next }) : t('ach.max');
+  return [name, lvl, now, nxt].filter(Boolean).join(' · ');
+}
+
+/** Eén achievement-tegel; level bepaalt het kader. opts: { pin: true (aanklikbaar), pinned, sm } */
+export function achTile(a, p, opts = {}) {
+  const l = achLevel(a, p), tip = achTip(a, p);
+  const cls = `ach l${l}${opts.pinned ? ' pinned' : ''}${opts.sm ? ' sm' : ''}`;
+  const inner = `<span class="ai">${a.icon}</span>${l ? `<span class="alv">${l}</span>` : ''}`;
+  return opts.pin
+    ? `<button type="button" class="${cls}" data-pin="${a.id}" title="${esc(tip)}" aria-label="${esc(tip)}">${inner}</button>`
+    : `<span class="${cls}" title="${esc(tip)}" tabindex="0" aria-label="${esc(tip)}">${inner}</span>`;
+}
+
+/** De 3 uitgelichte achievements van een speler (klein, voor naast een naam). */
+export function showcaseHtml(p) {
+  const ids = showcase(p);
+  return ids.map(id => achTile(ACH.find(a => a.id === id), p, { sm: true })).join('');
+}
+export { ACH_LEVELS };

@@ -3,7 +3,7 @@
  * klaar zijn staan in secrets/migrations (niet leesbaar voor spelers), samen met
  * een back-up van wat er veranderd is, zodat het terug te zetten is.
  */
-import { START_RATING, eloDelta, soloDelta, streakBonus, seasonId, newAch } from '../public/js/game/logic.js';
+import { START_RATING, eloDelta, soloDelta, streakBonus, seasonId, achBump, achLevels } from '../public/js/game/logic.js';
 
 const MIGRATIONS = [
   {
@@ -64,6 +64,11 @@ const MIGRATIONS = [
   {
     // Achievements toekennen voor wat al gespeeld is (oude duels, solo's, woorden van de dag).
     id: 'achievements-backfill-2026-12-16',
+    run: achievementsBackfill,
+  },
+  {
+    // Achievements met levels: alle tellers opnieuw opbouwen uit de bewaarde potjes.
+    id: 'achievements-levels-2026-12-16',
     run: achievementsBackfill,
   },
 ];
@@ -144,24 +149,29 @@ export function replayFrom600({ get, put, entries }, t0 = Date.now()) {
 }
 
 export function achievementsBackfill({ get, put, entries }) {
-  const all = entries(), pls = new Map(all.filter(([p]) => /^players\/[^/]+$/.test(p)).map(([p, d]) => [p.split('/')[1], { ...d, ach: { ...(d.ach || {}) } }]));
-  const give = (uid, e, t) => { const p = pls.get(uid); if (!p) return; for (const id of newAch(p, e)) p.ach[id] = t; };
-  const dailyN = {};
+  // Tellers vanaf nul opbouwen (zelfde regels als de spelmotor), dus veilig om opnieuw te draaien.
+  const all = entries(), ac = new Map();
+  const pls = new Map(all.filter(([p]) => /^players\/[^/]+$/.test(p)).map(([p, d]) => [p.split('/')[1], d]));
+  const give = (uid, e) => { if (pls.has(uid)) ac.set(uid, achBump(ac.get(uid), e)); };
   for (const [path, m] of all) {
     const s = path.split('/');
     if (s.length !== 2) continue;
     if (s[0] === 'matches' && m.status === 'done' && m.res && (m.mode === 'ranked' || m.mode === 'private')) {
-      m.players.forEach((u, i) => { const o = m.players[1 - i], p = get(`matches/${s[1]}/p/${u}`);
-        give(u, { k: m.mode === 'ranked' ? 'r' : 'p', solved: !!p?.solved, n: p?.n, ms: p?.ms, win: m.res[u] > m.res[o], my: m.elo?.[u], opp: m.elo?.[o] }, m.doneAt ?? m.createdAt); });
-    } else if (s[0] === 'solos' && m.status === 'done') give(m.uid, { k: 's', solved: !!m.solved, n: m.n, ms: m.ms }, (m.start ?? 0) + (m.ms ?? 0));
-    else if (s[0] === 'daily') for (const [u, r] of Object.entries(m.results || {})) { dailyN[u] = (dailyN[u] || 0) + 1; give(u, { k: 'd', solved: r.solved, n: r.n, ms: r.ms }, r.at); }
+      m.players.forEach((u, i) => {
+        const o = m.players[1 - i], p = get(`matches/${s[1]}/p/${u}`);
+        give(u, { k: m.mode === 'ranked' ? 'r' : 'p', solved: !!p?.solved, n: p?.n, ms: p?.ms, win: m.res[u] > m.res[o], loss: m.res[u] < m.res[o], draw: m.res[u] === m.res[o],
+          my: m.elo?.[u], opp: m.elo?.[o], rows: p?.rows, rematch: !!m.rematchOf, t: m.doneAt ?? m.createdAt });
+      });
+    } else if (s[0] === 'solos' && m.status === 'done') give(m.uid, { k: 's', solved: !!m.solved, n: m.n, ms: m.ms, rows: m.rows, t: (m.start ?? 0) + (m.ms ?? 0) });
+    else if (s[0] === 'daily') for (const [u, r] of Object.entries(m.results || {})) give(u, { k: 'd', solved: r.solved, n: r.n, ms: r.ms, rows: r.rows, t: r.at });
   }
   const after = {};
   for (const [uid, p] of pls) {
-    if (dailyN[uid]) p.dailyN = dailyN[uid];
-    give(uid, null, Date.now());
-    put('players/' + uid, p);
-    after[uid] = { name: p.name, ach: Object.keys(p.ach) };
+    const { ach, dailyN, ...rest } = p;
+    const np = { ...rest, ac: ac.get(uid) || {} };
+    np.al = achLevels(np);
+    put('players/' + uid, np);
+    after[uid] = { name: p.name, al: np.al };
   }
   return { replayed: Object.keys(after).length, after };
 }

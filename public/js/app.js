@@ -11,7 +11,7 @@ import { $, esc, fmt, modal, closeModal } from './ui/dom.js';
 import { planBotGame, botState } from './game/bot.js';
 import { t, lang, setLang, applyStatic, onLangChange, errText, dec1 } from './i18n.js';
 import { explainHtml, pointsLine } from './explain.js';
-import { rankBadge, seasonLine, seasonBadges } from './ranks.js';
+import { rankBadge, seasonLine, seasonBadges, achText, levelName, showcaseHtml } from './ranks.js';
 import { play, playGuess, soundOn, setSound } from './sound.js';
 import { rankOf } from './game/logic.js';
 import { setupHistory, renderHistory } from './history.js';
@@ -251,15 +251,31 @@ document.addEventListener('click', async e => {
 });
 function toast(t) { $('queueInfo').textContent = t; }
 /** Pop-up rechtsonder voor een nieuw achievement. */
-function achPop(ids) {
-  for (const id of ids) {
-    const a = ACH.find(x => x.id === id); if (!a) continue;
-    const el = document.createElement('div'); el.className = 'achPop'; el.setAttribute('role', 'status');
-    el.innerHTML = `<span class="ai">${a.icon}</span><div><div class="lbl">${t('ach.new')}</div><b>${esc(a[lang][0])}</b><div class="lbl">${esc(a[lang][1])}</div></div>`;
-    document.body.appendChild(el); play('invite');
-    setTimeout(() => el.classList.add('out'), 4500); setTimeout(() => el.remove(), 5200);
-  }
+function achPop(list) {
+  list.slice(0, 3).forEach(([id, l], k) => {
+    const a = ACH.find(x => x.id === id); if (!a) return;
+    const [name, desc] = achText(a, a.lv[l - 1]);
+    setTimeout(() => {
+      const el = document.createElement('div'); el.className = 'achPop l' + l; el.setAttribute('role', 'status');
+      el.innerHTML = `<span class="ach l${l}"><span class="ai">${a.icon}</span><span class="alv">${l}</span></span><div><div class="lbl">${t(l > 1 ? 'ach.up' : 'ach.new')}</div><b>${esc(name)} · ${esc(t('ach.level', { l }))} ${esc(levelName(l))}</b><div class="lbl">${esc(desc)}</div></div>`;
+      document.body.appendChild(el); play('invite');
+      setTimeout(() => el.classList.add('out'), 4500); setTimeout(() => el.remove(), 5200);
+    }, k * 1200);
+  });
 }
+// eigen profiel: achievement aanklikken = uitlichten (max 3)
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-pin]'); if (!b || !me || !db) return;
+  const id = b.dataset.pin, cur = (me.show || []).filter(x => me.al?.[x]);
+  const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
+  if (next.length > 3) return toastPin(t('ach.pinFull'));
+  b.disabled = true;
+  try { await db.game('setShowcase', { ids: next }); } catch (err) { toastPin(t('err.generic') + errText(err)); }
+  finally { b.disabled = false; }
+});
+function toastPin(msg) { const h = document.querySelector('.achhint'); if (h) { h.textContent = msg; h.classList.add('warn'); setTimeout(() => { h.textContent = t('ach.pinHint'); h.classList.remove('warn'); }, 2500); } }
+/** Uitgelichte achievements van je tegenstander naast zijn naam. */
+function renderOppAch(uid) { const el = $('oppAch'); if (el) el.innerHTML = uid ? showcaseHtml(players.get(uid)) : ''; }
 
 /* ---------- matchmaking (de spelmotor koppelt spelers) ---------- */
 const duelWord = () => ANS[Math.floor(Math.random() * Math.floor(ANS.length * 0.6))]; // alleen voor het botduel
@@ -400,7 +416,7 @@ function startDuel(m) {
   const o = m.players.find(x => x !== myId);
   newGame({ mode: m.mode, mid: m.id, m, opp: o });
   play('found');
-  $('oppName').textContent = pname(o); $('oppState').textContent = t('game.guessing'); renderMini(null); spectateLabel(false);
+  $('oppName').textContent = pname(o); renderOppAch(o); $('oppState').textContent = t('game.guessing'); renderMini(null); spectateLabel(false);
   game.unsub = pRef(m.id, o).onSnapshot(s => { if (!game || game.mid !== m.id) return; renderMini(s.exists ? s.data() : null); }, () => {});
   let c = 3; say(t('g.ready')); $('clock').textContent = '3';
   const g = game;
@@ -425,7 +441,7 @@ function restoreBoard(guesses, rows) {
 async function resumeDuel(m) {
   const o = m.players.find(x => x !== myId);
   newGame({ mode: m.mode, mid: m.id, m, opp: o });
-  $('oppName').textContent = pname(o); $('oppState').textContent = t('game.guessing'); renderMini(null); spectateLabel(false);
+  $('oppName').textContent = pname(o); renderOppAch(o); $('oppState').textContent = t('game.guessing'); renderMini(null); spectateLabel(false);
   const g = game;
   g.unsub = pRef(m.id, o).onSnapshot(s => { if (!game || game.mid !== m.id) return; renderMini(s.exists ? s.data() : null); }, () => {});
   const r = await db.game('resume', { mid: m.id }).catch(err => ({ err }));
@@ -455,7 +471,7 @@ function startBotDuel(level) {
   if (game || !ANS.length) return;
   const word = duelWord();
   newGame({ mode: 'bot', level, word, botMoves: planBotGame(word, ANS, level), botShown: 0 });
-  $('oppName').textContent = 'Letterbot'; renderMini(null); spectateLabel(false);
+  $('oppName').textContent = 'Letterbot'; renderOppAch(null); renderMini(null); spectateLabel(false);
   let c = 3; say(t('g.ready')); $('clock').textContent = '3';
   const g = game;
   const cd = setInterval(() => {
@@ -739,7 +755,7 @@ function startSession(user) {
   db.game('hello').then(() => resumeSolo()).catch(err => { $('warn').hidden = false; $('warn').textContent = t('warn.profile') + errText(err); });
   unsubs.push(
     db.doc('players/' + myId).onSnapshot(s => {
-      if (s.exists) { const was = me?.ach; me = s.data(); if (was) achPop(Object.keys(me.ach || {}).filter(id => !was[id])); renderMe(); renderLB(); onMatches(); renderProfile(); }
+      if (s.exists) { const was = me ? (me.al || {}) : null; me = s.data(); if (was) achPop(Object.entries(me.al || {}).filter(([id, l]) => l > (was[id] || 0))); renderMe(); renderLB(); onMatches(); renderProfile(); }
     }, () => {}),
     db.collection('players').orderBy('elo', 'desc').limit(500).onSnapshot(s => { playersLoaded = true; players = new Map(s.docs.map(d => [d.id, d.data()])); renderLB(); renderFriends(); renderMatches(); }, () => {}),
     db.collection('requests').where('to', '==', myId).onSnapshot(s => { reqIn = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriends(); }, () => {}),

@@ -300,19 +300,24 @@ test('woord van de dag: zelfde woord, één keer per dag, daglijst', async () =>
   t = Date.parse('2026-12-21T10:00:00Z'); e.call(A, 'dailyStart'); assert.equal(e.call(A, 'dailyQuit').solved, false);
 });
 
-test('achievements: na een potje en met terugwerkende kracht', async () => {
+test('achievements: levels, uitlichten en met terugwerkende kracht', async () => {
   const { createEngine } = await import('../public/js/game/engine.js');
-  const docs = new Map(); let t = 1_000_000;
+  const { showcase } = await import('../public/js/game/logic.js');
+  const docs = new Map(); let t = Date.parse('2026-12-20T12:00:00Z');
   const store = { get: p => docs.get(p) ?? null, put: (p, d) => (d == null ? docs.delete(p) : docs.set(p, structuredClone(d))), entries: () => [...docs] };
   const ANS = ['crane', 'ghost', 'plumb'];
   const e = createEngine({ store, words: { VALID: new Set(ANS), ANS, wordRating: () => 700 }, now: () => t });
   const A = { uid: 'a', name: 'Anna' };
   e.call(A, 'hello');
-  const s = e.call(A, 'soloStart'); t += 3000;
-  e.call(A, 'soloGuess', { id: s.id, word: docs.get('secrets/' + s.id).word });
-  assert.ok(docs.get('players/a').ach.ace);
+  for (let i = 0; i < 3; i++) { t += 60_000; const s = e.call(A, 'soloStart'); t += 3000; e.call(A, 'soloGuess', { id: s.id, word: docs.get('secrets/' + s.id).word }); }
+  const pa = docs.get('players/a');
+  assert.equal(pa.ac.ace, 3); assert.equal(pa.al.ace, 3); assert.equal(pa.al.solostreak, 1); assert.equal(pa.ac.greens, 15);
+  assert.deepEqual(e.call(A, 'setShowcase', { ids: ['ace', 'wins', 'solos'] }).show, ['ace', 'solos']); // zonder level telt niet
+  assert.deepEqual(showcase(docs.get('players/a')), ['ace', 'solos']);
+  assert.throws(() => e.call(A, 'setShowcase', { ids: ['a', 'b', 'c', 'd'] }));
   const { achievementsBackfill } = await import('../server/migrations.js');
-  docs.set('players/a', { ...docs.get('players/a'), ach: {}, bestStreak: 6 });
+  docs.set('players/a', { ...docs.get('players/a'), ac: {}, al: {}, ach: { first: 1 } });
   achievementsBackfill({ get: store.get, put: store.put, entries: store.entries });
-  assert.deepEqual(Object.keys(docs.get('players/a').ach).sort(), ['ace', 'streak5']);
+  const pb = docs.get('players/a');
+  assert.equal(pb.ac.ace, 3); assert.equal(pb.al.ace, 3); assert.equal(pb.ach, undefined);
 });
