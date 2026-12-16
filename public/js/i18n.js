@@ -70,6 +70,9 @@ const STR = {
     'h.noGraph': 'Speel een potje om je ELO-grafiek te zien.', 'h.chartAria': 'ELO-verloop', 'h.start': 'start', 'h.games': '{n} potjes', 'h.games1': '1 potje', 'h.gameN': 'potje {n}',
     'h.res.w': 'W', 'h.res.l': 'V', 'h.res.d': 'G', 'h.res.ws': '✓', 'h.res.ls': '✗',
     'h.solo': 'Solo', 'h.vs': 'tegen', 'h.inN': 'in {n} · {s}', 'h.replay': 'Afspelen',
+    'lb.search': 'Zoek spelers', 'h.min': ' min', 'h.hr': 'u', 'h.day': 'd', 'h.peakElo': 'piek-ELO', 'h.soloGames': 'solo-potjes', 'h.solvedW': 'geraden', 'h.bestTime': 'snelste', 'h.winW': 'winst',
+    'h.avgPts': 'gem. punten', 'h.avgGuesses': 'gem. pogingen', 'h.count': 'laatste {n}', 'h.pick': 'Klik op een potje om de details te zien.',
+    'h.R.w': 'WINST', 'h.R.l': 'VERLIES', 'h.R.d': 'GELIJK', 'h.R.ws': 'GERADEN', 'h.R.ls': 'MIS', 'h.forfeit': 'OPGEGEVEN', 'h.agoN': '{n} potjes geleden', 'h.last': 'laatste potje',
     'lang.label': 'Taal', 'explain.ranked': 'Hoe werken punten en ELO?', 'explain.solo': 'Hoe werkt de solo-ELO?',
   },
   en: {
@@ -134,6 +137,9 @@ const STR = {
     'h.noGraph': 'Play a game to see your ELO graph.', 'h.chartAria': 'ELO over time', 'h.start': 'start', 'h.games': '{n} games', 'h.games1': '1 game', 'h.gameN': 'game {n}',
     'h.res.w': 'W', 'h.res.l': 'L', 'h.res.d': 'D', 'h.res.ws': '✓', 'h.res.ls': '✗',
     'h.solo': 'Solo', 'h.vs': 'vs', 'h.inN': 'in {n} · {s}', 'h.replay': 'Replay',
+    'lb.search': 'Search players', 'h.min': 'm', 'h.hr': 'h', 'h.day': 'd', 'h.peakElo': 'peak ELO', 'h.soloGames': 'solo games', 'h.solvedW': 'solved', 'h.bestTime': 'fastest', 'h.winW': 'win rate',
+    'h.avgPts': 'avg. points', 'h.avgGuesses': 'avg. guesses', 'h.count': 'last {n}', 'h.pick': 'Click a game to see its details.',
+    'h.R.w': 'WON', 'h.R.l': 'LOST', 'h.R.d': 'DRAW', 'h.R.ws': 'SOLVED', 'h.R.ls': 'MISSED', 'h.forfeit': 'FORFEIT', 'h.agoN': '{n} games ago', 'h.last': 'last game',
     'lang.label': 'Language', 'explain.ranked': 'How do points and ELO work?', 'explain.solo': 'How does solo ELO work?',
   },
 };

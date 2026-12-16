@@ -24,12 +24,15 @@ const handled = new Set();
 /* ---------- routing ---------- */
 function show(v) {
   if (game && v !== 'game') return;
-  for (const s of ['spelen', 'ranglijst', 'geschiedenis', 'vrienden', 'game']) $('v-' + s).hidden = s !== v;
-  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
+  // Ranglijst en profiel delen één pagina: links de ranglijst, rechts het profiel.
+  const page = v === 'geschiedenis' ? 'ranglijst' : v;
+  for (const s of ['spelen', 'ranglijst', 'vrienden', 'game']) $('v-' + s).hidden = s !== page;
+  const nav = page === 'ranglijst' ? (profileId ? 'ranglijst' : v) : v;
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === nav));
 }
 function route() {
   const h = location.hash.slice(1);
-  if (h.startsWith('speler/')) { openProfile(decodeURIComponent(h.slice(7))); return show('geschiedenis'); }
+  if (h.startsWith('speler/')) { openProfile(decodeURIComponent(h.slice(7))); return show('ranglijst'); }
   if (h === 'geschiedenis') openProfile(null);
   show(['ranglijst', 'geschiedenis', 'vrienden'].includes(h) ? h : 'spelen');
 }
@@ -49,9 +52,11 @@ function openProfile(uid) {
 function profState() {
   const self = !profileId;
   const pl = self ? me : (profPlayer || players.get(profileId) || null);
-  return { self, uid: profileId || myId, hist: self ? hist : profHist, me: pl, name: pl?.name || t('player'), extra: self ? '' : friendBtn(profileId) };
+  const uid = profileId || myId;
+  const rank = lbList().findIndex(([id]) => id === uid) + 1 || null;
+  return { self, uid, hist: self ? hist : profHist, me: pl, name: pl?.name || t('player'), extra: self ? '' : friendBtn(profileId), mode: lbMode, rank };
 }
-function renderProfile() { renderHistory(profState()); }
+function renderProfile() { renderHistory(profState()); markSelected(); }
 addEventListener('hashchange', route);
 route();
 
@@ -162,14 +167,18 @@ function renderMe() {
     : t('stats.noDuels');
   $('soloStats').textContent = me.soloGames ? t('stats.solo', { n: me.soloGames, w: me.soloWins, b: me.soloBest }) : t('stats.noSolo');
 }
+const lbList = () => [...players.entries()].filter(([, p]) => lbMode === 'elo' ? p.games > 0 : p.soloGames > 0).sort((a, b) => b[1][lbMode] - a[1][lbMode]);
 function renderLB() {
-  const key = lbMode;
-  const list = [...players.entries()].filter(([, p]) => key === 'elo' ? p.games > 0 : p.soloGames > 0).sort((a, b) => b[1][key] - a[1][key]);
-  $('thR').textContent = key === 'elo' ? 'ELO' : 'Solo'; $('thG').textContent = key === 'elo' ? t('lb.wld') : t('lb.played');
-  $('thA').textContent = key === 'elo' ? t('lb.avgPts') : ''; $('thP').textContent = key === 'elo' ? t('lb.avgGuesses') : '';
+  const q = $('lbSearch').value.trim().toLowerCase();
+  const list = lbList().map((e, i) => [...e, i + 1]).filter(([, p]) => !q || p.nameL?.includes(q) || p.name.toLowerCase().includes(q));
   $('lb').innerHTML = list.length
-    ? list.map(([id, p], i) => `<tr class="${id === myId ? 'me' : ''}" data-prof="${esc(id)}"><td class="n">${i + 1}</td><td><a class="plink" href="${profLink(id)}">${esc(p.name)}</a></td><td class="n">${esc(p[key])}</td><td class="n">${key === 'elo' ? `${esc(p.w)}-${esc(p.l)}-${esc(p.d)}` : esc(p.soloGames)}</td><td class="n">${key === 'elo' ? esc(avgPts(p) ?? '–') : ''}</td><td class="n">${key === 'elo' ? esc(avgGuesses(p) ?? '–') : ''}</td><td>${friendBtn(id)}</td></tr>`).join('')
-    : `<tr><td colspan="7" class="empty">${t('lb.empty')}</td></tr>`;
+    ? list.map(([id, p, rk]) => `<a class="lbrow${id === myId ? ' me' : ''}" href="${profLink(id)}" data-id="${esc(id)}"><span class="rk">${rk}</span><span class="nm">${esc(p.name)}</span><span class="v">${esc(p[lbMode])}</span></a>`).join('')
+    : `<p class="empty">${t(q ? 'fr.noPlayers' : 'lb.empty')}</p>`;
+  markSelected();
+}
+function markSelected() {
+  const uid = profileId || myId;
+  document.querySelectorAll('#lb .lbrow').forEach(r => r.classList.toggle('sel', r.dataset.id === uid));
 }
 function relation(id) {
   for (const r of reqOut) if (r.to === id) return r.status === 'accepted' ? 'friend' : 'sent';
@@ -630,12 +639,9 @@ async function boot() {
   if (user) startSession(user); else { renderMe(); askLogin(); }
 }
 
-$('lb').addEventListener('click', e => {
-  if (e.target.closest('button,a')) return;
-  const tr = e.target.closest('[data-prof]'); if (tr) location.hash = profLink(tr.dataset.prof);
-});
-$('tDuel').onclick = () => { lbMode = 'elo'; $('tDuel').classList.add('on'); $('tSolo').classList.remove('on'); renderLB(); };
-$('tSolo').onclick = () => { lbMode = 'solo'; $('tSolo').classList.add('on'); $('tDuel').classList.remove('on'); renderLB(); };
+$('lbSearch').oninput = renderLB;
+$('tDuel').onclick = () => { lbMode = 'elo'; $('tDuel').classList.add('on'); $('tSolo').classList.remove('on'); renderLB(); renderProfile(); };
+$('tSolo').onclick = () => { lbMode = 'solo'; $('tSolo').classList.add('on'); $('tDuel').classList.remove('on'); renderLB(); renderProfile(); };
 renderLB(); renderFriends(); renderMatches();
 setupHistory(profState); renderProfile();
 boot();

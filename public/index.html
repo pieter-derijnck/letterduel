@@ -96,19 +96,26 @@
   </section>
 
   <section id="v-ranglijst" hidden>
-    <h1 data-i18n="lb.title">Ranglijst</h1>
-    <div class="tabs"><button id="tDuel" class="on">Duel</button><button id="tSolo">Solo</button></div>
-    <div class="scroll"><table><thead><tr><th class="n">#</th><th data-i18n="lb.player">Speler</th><th class="n" id="thR">ELO</th><th class="n" id="thG">W-V-G</th><th class="n" id="thA">Gem. punten</th><th class="n" id="thP">Gem. pogingen</th><th></th></tr></thead><tbody id="lb"></tbody></table></div>
-  </section>
-
-  <section id="v-geschiedenis" hidden>
-    <div id="hHead" class="phead"></div>
-    <div class="tabs"><button id="hR" class="on">Ranked</button><button id="hS">Solo</button></div>
-    <div id="hTiles" class="tiles"></div>
-    <div class="chartBox"><div id="hChart"></div><div id="hTip" class="tip" hidden></div></div>
-    <h2 style="margin-top:28px" data-i18n="h.recent">Laatste potjes</h2>
-    <p class="lbl" data-i18n="h.keep">De laatste 50 potjes worden bewaard. Klik op een potje om het bord te zien en af te spelen.</p>
-    <div id="hList" class="list"></div>
+    <div class="lbwrap">
+      <aside class="lbside">
+        <div class="tabs"><button id="tDuel" class="on">Duel</button><button id="tSolo">Solo</button></div>
+        <input id="lbSearch" placeholder="Zoek spelers" data-i18n-ph="lb.search" autocomplete="off">
+        <div id="lb" class="lblist"></div>
+      </aside>
+      <div class="lbmain">
+        <div id="hHead" class="phead"></div>
+        <div class="pgrid">
+          <div class="pmatches">
+            <div class="phd"><h2 data-i18n="h.recent">Potjes</h2><span id="hCount" class="lbl"></span></div>
+            <div id="hList" class="mlist"></div>
+          </div>
+          <div class="pright">
+            <div class="chartBox"><div id="hChart"></div><div id="hTip" class="tip" hidden></div></div>
+            <div id="hDetail" class="pdetail"></div>
+          </div>
+        </div>
+      </div>
+    </div>
   </section>
 
   <section id="v-vrienden" hidden>
