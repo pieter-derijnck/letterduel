@@ -12,12 +12,13 @@ import { planBotGame, botState } from './game/bot.js';
 import { t, lang, setLang, applyStatic, onLangChange, errText, dec1 } from './i18n.js';
 import { explainHtml, pointsLine } from './explain.js';
 import { rankBadge, seasonLine, seasonBadges } from './ranks.js';
+import { play, soundOn, setSound } from './sound.js';
 import { rankOf } from './game/logic.js';
 import { setupHistory, renderHistory } from './history.js';
 
 let VALID = new Set(), ANS = [];
 let db = null, auth = null, mode = null, myId = null, me = null;
-let players = new Map(), matches = [], reqIn = [], reqOut = [], lobby = null;
+let players = new Map(), matches = [], reqIn = [], reqOut = [], lobby = null, matchesLoaded = false;
 let searching = null, game = null, lbMode = 'elo';
 let unsubs = [], hist = null;
 let playersLoaded = false, profileId = null, profUnsub = null, profHist = null, profPlayer = null; // bekeken spelersprofiel
@@ -215,10 +216,15 @@ function renderSearch() {
 }
 $('search').oninput = renderSearch;
 
+let seenInv = null;
 function renderMatches() {
   const now = Date.now();
   const inv = matches.filter(m => m.status === 'invite' && m.by !== myId && now - m.createdAt < 600000);
-  $('invites').innerHTML = inv.map(m => `<div class="invite"><span style="flex:1">${t('inv.challenges', { name: esc(pname(m.by)) })}</span><button data-ia="${esc(m.id)}">${t('inv.play')}</button><button class="ghost" data-id="${esc(m.id)}">${t('inv.no')}</button></div>`).join('');
+  // geluidje bij een nieuwe uitdaging of rematch (niet bij het eerste laden)
+  const fresh = seenInv ? inv.find(m => !seenInv.has(m.id)) : null;
+  if (fresh) { play('invite'); if (location.hash && location.hash !== '#spelen') toast(t(fresh.rematchOf ? 'inv.rematchToast' : 'inv.toast', { name: pname(fresh.by) })); }
+  if (matchesLoaded) seenInv = new Set(inv.map(m => m.id));
+  $('invites').innerHTML = inv.map(m => `<div class="invite"><span style="flex:1">${m.rematchOf ? t(m.mode === 'ranked' ? 'inv.rematchR' : 'inv.rematch', { name: esc(pname(m.by)) }) : t('inv.challenges', { name: esc(pname(m.by)) })}</span><button data-ia="${esc(m.id)}">${t('inv.play')}</button><button class="ghost" data-id="${esc(m.id)}">${t('inv.no')}</button></div>`).join('');
   const out = matches.filter(m => m.status === 'invite' && m.by === myId && now - m.createdAt < 600000);
   $('outgoing').innerHTML = out.map(m => `<div class="item"><span class="nm">${t('inv.waiting', { name: esc(pname(m.players.find(x => x !== myId))) })}</span><button class="ghost" data-ic="${esc(m.id)}">${t('inv.cancel')}</button></div>`).join('');
   const done = matches.filter(m => m.status === 'done' && m.res).slice(0, 10);
@@ -312,7 +318,7 @@ async function showMatchResult(m) {
   const delta = m.delta?.[myId] ?? 0;
   showResult({
     word: m.word || '?', oppName: pname(o), A: m.res?.[myId] ?? 0, B: m.res?.[o] ?? 0,
-    pa: a?.exists ? a.data() : null, pb: b?.exists ? b.data() : null,
+    pa: a?.exists ? a.data() : null, pb: b?.exists ? b.data() : null, rematch: { to: o, mid: m.id },
     note: m.mode === 'ranked' ? deltaNote(delta, 'ELO', m.bonus?.[myId], null, m.elo?.[myId], m.sbonus?.[myId]) : `<div class="lbl">${t('res.noElo')}</div>`,
   });
 }
@@ -324,15 +330,21 @@ function deltaNote(delta, unit, bonus, streak, before, sbonus) {
   if (before != null && rankOf(before) !== rankOf(before + delta)) h += `<div class="lbl rankUp">${t('rank.newRank')} ${rankBadge(before + delta)}</div>`;
   return h;
 }
-function showResult({ word, oppName, A, B, pa, pb, note }) {
+function showResult({ word, oppName, A, B, pa, pb, note, rematch }) {
   word = word.toUpperCase();
   const title = A > B ? t('res.won') : A < B ? t('res.lost') : t('res.draw');
   const line = p => p?.solved ? t('res.line', { n: p.n, s: dec1(p.ms / 1000) }) : p?.left ? t('res.quit') : t('res.notSolved');
   modal(`<h2>${title}</h2><div class="lbl">${t('res.word')} <b style="color:var(--ink)">${esc(word)}</b></div>
   <div class="vs"><div><div class="lbl">${t('res.you')}</div><div class="pts">${A}</div><div class="lbl">${line(pa)}</div><div class="lbl calc">${pointsLine(pa)}</div></div><div class="lbl">vs</div><div><div class="lbl">${esc(oppName)}</div><div class="pts">${B}</div><div class="lbl">${line(pb)}</div><div class="lbl calc">${pointsLine(pb)}</div></div></div>
   ${note}
-  <button class="go" id="okBtn">${t('res.next')}</button>`);
+  <div class="resBtns">${rematch ? `<button class="go" id="rematchBtn">↻ ${t('res.rematch')}</button>` : ''}<button class="${rematch ? 'ghost' : 'go'}" id="okBtn">${t('res.next')}</button></div>`);
   $('okBtn').onclick = () => { closeModal(); endGame(); };
+  if (rematch) $('rematchBtn').onclick = async () => {
+    $('rematchBtn').disabled = true;
+    closeModal(); endGame(); location.hash = '#spelen';
+    try { const r = await db.game('challenge', { to: rematch.to, rematch: rematch.mid }); if (!r?.live) toast(t('res.rematchSent', { name: pname(rematch.to) })); }
+    catch (err) { toast(t('err.generic') + errText(err)); }
+  };
 }
 
 /* ---------- het speelbord ---------- */
@@ -376,6 +388,7 @@ function startDuel(m) {
   if (game) return;
   const o = m.players.find(x => x !== myId);
   newGame({ mode: m.mode, mid: m.id, m, opp: o });
+  play('found');
   $('oppName').textContent = pname(o); $('oppState').textContent = t('game.guessing'); renderMini(null); spectateLabel(false);
   game.unsub = pRef(m.id, o).onSnapshot(s => { if (!game || game.mid !== m.id) return; renderMini(s.exists ? s.data() : null); }, () => {});
   let c = 3; say(t('g.ready')); $('clock').textContent = '3';
@@ -638,7 +651,7 @@ function soloResult(r) {
 
 /* ---------- sessie ---------- */
 function startSession(user) {
-  myId = user.uid; me = null; renderMe();
+  myId = user.uid; me = null; matchesLoaded = false; seenInv = null; renderMe();
   clearAutofill(); setTimeout(clearAutofill, 800); setTimeout(clearAutofill, 2500);
   setTimeout(() => { profileId = undefined; route(); }, 0);
   // Profiel aanmaken of bijwerken doet de spelmotor.
@@ -650,7 +663,7 @@ function startSession(user) {
     db.collection('players').orderBy('elo', 'desc').limit(500).onSnapshot(s => { playersLoaded = true; players = new Map(s.docs.map(d => [d.id, d.data()])); renderLB(); renderFriends(); renderMatches(); }, () => {}),
     db.collection('requests').where('to', '==', myId).onSnapshot(s => { reqIn = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriends(); }, () => {}),
     db.collection('requests').where('from', '==', myId).onSnapshot(s => { reqOut = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriends(); }, () => {}),
-    db.collection('matches').where('players', 'array-contains', myId).orderBy('createdAt', 'desc').limit(30).onSnapshot(s => { matches = s.docs.map(d => ({ id: d.id, ...d.data() })); onMatches(); }, () => {}),
+    db.collection('matches').where('players', 'array-contains', myId).orderBy('createdAt', 'desc').limit(30).onSnapshot(s => { matches = s.docs.map(d => ({ id: d.id, ...d.data() })); onMatches(); matchesLoaded = true; }, () => {}),
     db.doc('history/' + myId).onSnapshot(s => { hist = s.exists ? s.data() : null; renderProfile(); }, () => {}),
     db.doc('lobby/ranked').onSnapshot(s => {
       lobby = s.exists ? s.data().waiting : null;
@@ -661,6 +674,9 @@ function startSession(user) {
 
 /* ---------- taal ---------- */
 document.querySelectorAll('[data-setlang]').forEach(b => { b.onclick = () => setLang(b.dataset.setlang); });
+const soundBtn = () => { const b = $('soundBtn'); b.textContent = soundOn() ? '🔊' : '🔇'; b.title = t(soundOn() ? 'sound.on' : 'sound.off'); b.setAttribute('aria-label', b.title); };
+$('soundBtn').onclick = () => { setSound(!soundOn()); soundBtn(); if (soundOn()) play('invite'); };
+soundBtn(); onLangChange(soundBtn);
 onLangChange(() => {
   renderMe(); renderLB(); renderFriends(); renderMatches(); renderProfile();
   if (game) {

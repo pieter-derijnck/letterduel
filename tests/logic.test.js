@@ -256,3 +256,20 @@ test('seizoenen: reset naar 600, top 3, inhaalbonus en herrekenen', async () => 
   assert.ok(docs.get('players/a').solo > 600 && docs.get('players/a').solo < 1234);
   assert.equal(docs.get('history/a').solo.at(-1)[1], docs.get('players/a').solo);
 });
+
+test('rematch: zelfde modus, twee keer vragen start het duel', async () => {
+  const { createEngine } = await import('../public/js/game/engine.js');
+  const docs = new Map(); let t = 1_000_000;
+  const store = { get: p => docs.get(p) ?? null, put: (p, d) => (d == null ? docs.delete(p) : docs.set(p, structuredClone(d))), entries: () => [...docs] };
+  const ANS = ['crane', 'ghost'];
+  const e = createEngine({ store, words: { VALID: new Set(ANS), ANS, wordRating: () => 700 }, now: () => t });
+  const A = { uid: 'a', name: 'Anna' }, B = { uid: 'b', name: 'Bob' };
+  e.call(A, 'hello'); e.call(B, 'hello');
+  docs.set('matches/old', { players: ['a', 'b'], mode: 'ranked', status: 'done', createdAt: 1 });
+  const r1 = e.call(A, 'challenge', { to: 'b', rematch: 'old' });
+  assert.equal(docs.get('matches/' + r1.mid).mode, 'ranked'); assert.equal(docs.get('matches/' + r1.mid).status, 'invite');
+  assert.equal(e.call(A, 'challenge', { to: 'b', rematch: 'old' }).mid, r1.mid); // geen dubbele
+  const r2 = e.call(B, 'challenge', { to: 'a', rematch: 'old' });
+  assert.equal(r2.mid, r1.mid); assert.equal(r2.live, true); assert.equal(docs.get('matches/' + r1.mid).status, 'live');
+  assert.throws(() => e.call({ uid: 'c', name: 'C' }, 'challenge', { to: 'b', rematch: 'old' }));
+});

@@ -190,16 +190,33 @@ export function createEngine({ store, words, now = Date.now }) {
     },
 
     /** Privé duel: uitdagen, aannemen, weigeren, annuleren. */
-    challenge({ uid, to }) {
+    challenge({ uid, to, rematch }) {
       if (typeof to !== 'string' || to === uid) fail('bad_args');
       const me = player(uid), them = player(to);
-      return { mid: newMatch({ players: [uid, to], mode: 'private', status: 'invite', by: uid, elo: { [uid]: me.elo, [to]: them.elo } }) };
+      let mode = 'private';
+      if (rematch != null) {
+        // rematch: zelfde soort duel als het vorige, tussen dezelfde twee spelers
+        const old = typeof rematch === 'string' ? get('matches/' + rematch) : null;
+        if (!old || old.status !== 'done' || !old.players.includes(uid) || !old.players.includes(to)) fail('bad_args');
+        if (old.mode === 'ranked') mode = 'ranked';
+        const t = now();
+        for (const [p, m] of store.entries()) {
+          if (!p.startsWith('matches/') || m.rematchOf !== rematch || m.status !== 'invite' || t - m.createdAt > INVITE_MS) continue;
+          const mid = p.split('/')[1];
+          if (m.by === uid) return { mid, waiting: true };
+          // de ander vroeg al een rematch: meteen starten
+          put(p, { ...m, status: 'live', liveAt: t, elo: { [uid]: me.elo, [to]: them.elo } });
+          return { mid, live: true };
+        }
+      }
+      return { mid: newMatch({ players: [uid, to], mode, status: 'invite', by: uid, elo: { [uid]: me.elo, [to]: them.elo }, ...(rematch != null ? { rematchOf: rematch } : {}) }) };
     },
     respond({ uid, mid, answer }) {
       const m = get('matches/' + mid);
       if (!m || !m.players.includes(uid)) fail('not_found');
       if (m.status !== 'invite') fail('not_invite', 'deze uitdaging is niet meer open');
-      if (answer === 'accept' && m.by !== uid) put('matches/' + mid, { ...m, status: 'live', liveAt: now() });
+      // ELO op het moment van aannemen (telt bij een ranked rematch)
+      if (answer === 'accept' && m.by !== uid) put('matches/' + mid, { ...m, status: 'live', liveAt: now(), elo: Object.fromEntries(m.players.map(u => [u, get('players/' + u)?.elo ?? m.elo?.[u]])) });
       else if (answer === 'decline' && m.by !== uid) put('matches/' + mid, { ...m, status: 'declined' });
       else if (answer === 'cancel' && m.by === uid) put('matches/' + mid, { ...m, status: 'cancelled' });
       else fail('bad_args');

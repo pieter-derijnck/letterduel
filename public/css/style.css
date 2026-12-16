@@ -267,3 +267,7 @@ main:has(#v-ranglijst:not([hidden])){max-width:1500px}
 .sbadge.p1{border-color:#ffd34d}.sbadge.p2{border-color:#c9d3df}.sbadge.p3{border-color:#d08a52}
 .boost{color:var(--ok)}
 .seasonNote{color:var(--ok);margin-top:-4px}
+
+.resBtns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.resBtns button{flex:1}
+header .sound{min-height:36px;padding:0 10px;background:transparent;border:2px solid var(--line);font-size:16px}
