@@ -29,7 +29,11 @@ export function setupHistory(getState) {
 }
 
 export function renderHistory(state) {
-  if (st?.uid !== state.uid || st?.mode !== state.mode) { sel = null; stopReplay(); }
+  if (st?.uid !== state.uid || st?.mode !== state.mode) {
+    sel = null; stopReplay();
+    // zachte overgang bij een ander profiel of andere modus
+    const m = document.querySelector('.lbmain'); m?.classList.remove('fade'); void m?.offsetWidth; m?.classList.add('fade');
+  }
   st = state;
   const { hist, me, self, name, extra, mode, rank } = state;
   const solo = mode === 'solo';
@@ -53,7 +57,7 @@ export function renderHistory(state) {
        `<b>${pc(me.w || 0, me.games)}</b> ${t('h.winW')} · <b>${esc(me.games || 0)}</b> duels (${esc(me.w || 0)}${t('h.res.w')} ${esc(me.l || 0)}${t('h.res.l')} ${esc(me.d || 0)}${t('h.res.d')})`,
        [avgP != null ? `<b>${avgP}</b> ${t('h.avgPts')}` : '', avgG ? `<b>${avgG}</b> ${t('h.avgGuesses')}` : '', bestTxt].filter(Boolean).join(' · ')];
   $('hHead').innerHTML = `<div class="prow"><h1>${rank ? `<span class="rk">#${rank}</span> ` : ''}${esc(me?.name || name)}${self && me ? ` <span class="you">${t('h.you')}</span>` : ''}</h1>${extra || ''}</div>`
-    + (me ? lines.filter(Boolean).map(l => `<div class="pline">${l}</div>`).join('') : `<div class="lbl">${t(self ? 'who.out' : 'h.noPlayer')}</div>`);
+    + (me ? lines.filter(Boolean).map(l => `<div class="pline">${l}</div>`).join('') : `<div class="lbl">${t(state.loading ? 'lb.loading' : self ? 'who.out' : 'h.noPlayer')}</div>`);
 
   // potjes + grafiek + details
   $('hCount').textContent = games.length ? t('h.count', { n: games.length }) : '';

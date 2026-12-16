@@ -233,3 +233,10 @@ main:has(#v-ranglijst:not([hidden])){max-width:1500px}
   .mlist{max-height:none}
   .pdetail:has(>.empty){display:none}
 }
+/* zachte overgangen */
+@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.lbmain.fade{animation:fadeUp .22s ease-out}
+.hgame{animation:fadeUp .18s ease-out}
+.lbrow,.mrow{transition:background-color .12s}
+@media (prefers-reduced-motion:reduce){.lbmain.fade,.hgame{animation:none}}
+#warn button{margin-left:10px;min-height:32px}

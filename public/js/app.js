@@ -18,7 +18,7 @@ let db = null, auth = null, mode = null, myId = null, me = null;
 let players = new Map(), matches = [], reqIn = [], reqOut = [], lobby = null;
 let searching = null, game = null, lbMode = 'elo';
 let unsubs = [], hist = null;
-let profileId = null, profUnsub = null, profHist = null, profPlayer = null; // bekeken spelersprofiel
+let playersLoaded = false, profileId = null, profUnsub = null, profHist = null, profPlayer = null; // bekeken spelersprofiel
 const handled = new Set();
 
 /* ---------- routing ---------- */
@@ -54,7 +54,7 @@ function profState() {
   const pl = self ? me : (profPlayer || players.get(profileId) || null);
   const uid = profileId || myId;
   const rank = lbList().findIndex(([id]) => id === uid) + 1 || null;
-  return { self, uid, hist: self ? hist : profHist, me: pl, name: pl?.name || t('player'), extra: self ? '' : friendBtn(profileId), mode: lbMode, rank };
+  return { self, uid, loading: !!myId && !pl, hist: self ? hist : profHist, me: pl, name: pl?.name || t('player'), extra: self ? '' : friendBtn(profileId), mode: lbMode, rank };
 }
 function renderProfile() { renderHistory(profState()); markSelected(); }
 addEventListener('hashchange', route);
@@ -146,7 +146,7 @@ async function logout() {
   globalThis.google?.accounts?.id?.disableAutoSelect();
   unsubs.forEach(u => u()); unsubs = [];
   await auth.logout();
-  myId = me = hist = null; players = new Map(); matches = []; reqIn = []; reqOut = [];
+  myId = me = hist = null; playersLoaded = false; players = new Map(); matches = []; reqIn = []; reqOut = [];
   profUnsub?.(); profUnsub = null; profileId = null;
   renderMe(); renderLB(); renderFriends(); renderMatches(); renderProfile();
   askLogin();
@@ -173,7 +173,7 @@ function renderLB() {
   const list = lbList().map((e, i) => [...e, i + 1]).filter(([, p]) => !q || p.nameL?.includes(q) || p.name.toLowerCase().includes(q));
   $('lb').innerHTML = list.length
     ? list.map(([id, p, rk]) => `<a class="lbrow${id === myId ? ' me' : ''}" href="${profLink(id)}" data-id="${esc(id)}"><span class="rk">${rk}</span><span class="nm">${esc(p.name)}</span><span class="v">${esc(p[lbMode])}</span></a>`).join('')
-    : `<p class="empty">${t(q ? 'fr.noPlayers' : 'lb.empty')}</p>`;
+    : `<p class="empty">${t(myId && !playersLoaded ? 'lb.loading' : q ? 'fr.noPlayers' : 'lb.empty')}</p>`;
   markSelected();
 }
 function markSelected() {
@@ -597,7 +597,7 @@ function startSession(user) {
     db.doc('players/' + myId).onSnapshot(s => {
       if (s.exists) { me = s.data(); renderMe(); renderLB(); onMatches(); renderProfile(); }
     }, () => {}),
-    db.collection('players').orderBy('elo', 'desc').limit(500).onSnapshot(s => { players = new Map(s.docs.map(d => [d.id, d.data()])); renderLB(); renderFriends(); renderMatches(); }, () => {}),
+    db.collection('players').orderBy('elo', 'desc').limit(500).onSnapshot(s => { playersLoaded = true; players = new Map(s.docs.map(d => [d.id, d.data()])); renderLB(); renderFriends(); renderMatches(); }, () => {}),
     db.collection('requests').where('to', '==', myId).onSnapshot(s => { reqIn = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriends(); }, () => {}),
     db.collection('requests').where('from', '==', myId).onSnapshot(s => { reqOut = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriends(); }, () => {}),
     db.collection('matches').where('players', 'array-contains', myId).orderBy('createdAt', 'desc').limit(30).onSnapshot(s => { matches = s.docs.map(d => ({ id: d.id, ...d.data() })); onMatches(); }, () => {}),
@@ -632,15 +632,25 @@ function clearAutofill() {
   for (const id of ['lbSearch', 'search']) $(id).value = '';
   renderLB(); renderSearch();
 }
+function banner(text, reload) {
+  $('warn').hidden = !text;
+  $('warn').innerHTML = text ? esc(text) + (reload ? ` <button class="ghost" id="reloadBtn">${t('btn.reload')}</button>` : '') : '';
+  if (reload) $('reloadBtn').onclick = () => location.reload();
+}
+// Onverwachte fout: niet stil blijven hangen, maar het zeggen met een herlaadknop.
+addEventListener('error', e => { if (e.error) banner(t('warn.crash'), true); });
+addEventListener('unhandledrejection', () => banner(t('warn.crash'), true));
+
 async function boot() {
-  try {
-    ({ VALID, ANS } = await loadWords());
-  } catch {
-    $('warn').hidden = false;
-    $('warn').textContent = t('warn.words');
-    return;
+  for (let i = 0; ; i++) {
+    try { ({ VALID, ANS } = await loadWords()); break; }
+    catch {
+      if (location.protocol === 'file:' || i >= 5) { banner(t('warn.words')); return; }
+      banner(t('warn.waiting')); await new Promise(r => setTimeout(r, 2000 * (i + 1)));
+    }
   }
-  ({ db, auth, mode } = await connect());
+  ({ db, auth, mode } = await connect({ onWait: () => { $('who').textContent = t('who.connecting'); banner(t('warn.waiting')); } }));
+  banner('');
   if (mode === 'local') { $('modeTag').hidden = false; }
   const user = await auth.current();
   if (user) startSession(user); else { renderMe(); askLogin(); }

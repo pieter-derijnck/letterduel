@@ -73,6 +73,7 @@ const STR = {
     'lb.search': 'Zoek spelers', 'h.min': ' min', 'h.hr': 'u', 'h.day': 'd', 'h.peakElo': 'piek-ELO', 'h.soloGames': 'solo-potjes', 'h.solvedW': 'geraden', 'h.bestTime': 'snelste', 'h.winW': 'winst',
     'h.avgPts': 'gem. punten', 'h.avgGuesses': 'gem. pogingen', 'h.count': 'laatste {n}', 'h.pick': 'Klik op een potje om de details te zien.',
     'h.R.w': 'WINST', 'h.R.l': 'VERLIES', 'h.R.d': 'GELIJK', 'h.R.ws': 'GERADEN', 'h.R.ls': 'MIS', 'h.forfeit': 'OPGEGEVEN', 'h.agoN': '{n} potjes geleden', 'h.last': 'laatste potje',
+    'btn.reload': 'Herladen', 'warn.crash': 'Er ging iets mis op deze pagina.', 'warn.waiting': 'De server start op of wordt bijgewerkt. Even geduld, we proberen het automatisch opnieuw…', 'lb.loading': 'Laden…',
     'lang.label': 'Taal', 'explain.ranked': 'Hoe werken punten en ELO?', 'explain.solo': 'Hoe werkt de solo-ELO?',
   },
   en: {
@@ -140,6 +141,7 @@ const STR = {
     'lb.search': 'Search players', 'h.min': 'm', 'h.hr': 'h', 'h.day': 'd', 'h.peakElo': 'peak ELO', 'h.soloGames': 'solo games', 'h.solvedW': 'solved', 'h.bestTime': 'fastest', 'h.winW': 'win rate',
     'h.avgPts': 'avg. points', 'h.avgGuesses': 'avg. guesses', 'h.count': 'last {n}', 'h.pick': 'Click a game to see its details.',
     'h.R.w': 'WON', 'h.R.l': 'LOST', 'h.R.d': 'DRAW', 'h.R.ws': 'SOLVED', 'h.R.ls': 'MISSED', 'h.forfeit': 'FORFEIT', 'h.agoN': '{n} games ago', 'h.last': 'last game',
+    'btn.reload': 'Reload', 'warn.crash': 'Something went wrong on this page.', 'warn.waiting': 'The server is starting or being updated. Hang on, retrying automatically…', 'lb.loading': 'Loading…',
     'lang.label': 'Language', 'explain.ranked': 'How do points and ELO work?', 'explain.solo': 'How does solo ELO work?',
   },
 };

@@ -56,8 +56,16 @@ export const auth = {
   needsPassword: true,
   async current() {
     if (!token) return null;
-    try { return await api('/api/auth/me'); }
-    catch { setToken(null); return null; }
+    // Alleen uitloggen als de server zegt dat de login ongeldig is (401),
+    // niet bij een netwerkfout of een server die net herstart.
+    for (let i = 0; ; i++) {
+      try { return await api('/api/auth/me'); }
+      catch (err) {
+        if (err.code === 'unauthenticated' || err.code === 'http_401') { setToken(null); return null; }
+        if (i >= 20) throw err;
+        await new Promise(r => setTimeout(r, Math.min(10000, 1000 * (i + 1))));
+      }
+    }
   },
   async login({ name, password }) {
     const r = await api('/api/auth/login', { name, password });
@@ -87,10 +95,10 @@ export const auth = {
 };
 
 /** Draait de Letterduel-server op dit adres? */
-export async function serverAvailable() {
+export async function serverAvailable(timeout = 1500) {
   try {
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 1500);
+    const t = setTimeout(() => ctrl.abort(), timeout);
     const r = await fetch(API_BASE + '/api/health', { signal: ctrl.signal });
     clearTimeout(t);
     return r.ok && (await r.json()).app === 'letterduel';
