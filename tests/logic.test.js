@@ -99,6 +99,8 @@ test('spelmotor: duel van wachtrij tot ELO, woord blijft geheim', async () => {
   assert.deepEqual(ha.games[0].me.g, [word]); assert.deepEqual(ha.games[0].me.ts, [10_000]);
   assert.equal(ha.games[0].on, 'Bert'); assert.equal(ha.games[0].d, 16);
   assert.deepEqual(ha.elo.map(x => x[1]), [1000, 1016]);
+  assert.equal(docs.get('players/a').eloPeak, 1016); assert.equal(docs.get('players/a').bestMs, 10_000);
+  assert.equal(docs.get('players/b').eloPeak, 1000);
   assert.equal(docs.get('history/b').games[0].op.g[0], word);
   assert.equal(canRead({ uid: 'a', path: 'history/a', getDoc: store.get }), true);
   assert.equal(canRead({ uid: 'b', path: 'history/a', getDoc: store.get }), true, 'profielen zijn openbaar');
@@ -135,4 +137,23 @@ test('solo-ELO: minstens +8 bij raden, hooguit -25 bij falen, snelheid telt', as
   assert.ok(d({}) > d({ ms: 300000 }));
   assert.ok(d({ guesses: 2 }) > d({ guesses: 5 }));
   assert.ok(d({}) >= 15);
+});
+
+test('geschiedenis: na 50 potjes vallen alleen oude borden weg, tellers blijven', async () => {
+  const { createEngine, HIST_GAMES } = await import('../public/js/game/engine.js');
+  const docs = new Map(); let t = 0;
+  const store = { get: p => docs.get(p) ?? null, put: (p, d) => (d == null ? docs.delete(p) : docs.set(p, structuredClone(d))), entries: () => [...docs] };
+  const ANS = ['crane', 'ghost', 'plumb', 'brick', 'slate'];
+  const e = createEngine({ store, words: { VALID: new Set(ANS), ANS, wordRating: i => 600 + i * 100 }, now: () => t });
+  const A = { uid: 'a', name: 'Anna' };
+  e.call(A, 'hello');
+  for (let i = 0; i < HIST_GAMES + 7; i++) {
+    t += 60_000;
+    const s = e.call(A, 'soloStart'); t += 5000;
+    e.call(A, 'soloGuess', { id: s.id, word: docs.get('secrets/' + s.id).word });
+  }
+  const pl = docs.get('players/a'), h = docs.get('history/a');
+  assert.equal(pl.soloGames, HIST_GAMES + 7); assert.equal(pl.soloWins, HIST_GAMES + 7);
+  assert.equal(h.games.length, HIST_GAMES);
+  assert.equal(pl.soloBestMs, 5000);
 });

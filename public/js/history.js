@@ -40,10 +40,11 @@ export function renderHistory(state) {
   const pts = (solo ? hist?.solo : hist?.elo) || [];
   const vals = pts.map(p => p[1]);
   const rating = solo ? me?.solo : me?.elo;
-  const peak = Math.max(rating ?? 0, ...vals);
+  // Piek en snelste tijd komen van de vaste tellers op de speler (niet alleen uit de laatste 50 potjes).
+  const peak = Math.max(rating ?? 0, ...vals, (solo ? me?.soloBest : me?.eloPeak) ?? 0);
   const all = (hist?.games || []).map((g, i) => [g, i]);
   const games = all.filter(([g]) => solo ? g.k === 's' : g.k !== 's');
-  const best = Math.min(...games.filter(([g]) => g.me.s && g.me.ms != null).map(([g]) => g.me.ms));
+  const best = Math.min((solo ? me?.soloBestMs : me?.bestMs) ?? Infinity, ...games.filter(([g]) => g.me.s && g.me.ms != null && (solo || g.k === 'r')).map(([g]) => g.me.ms));
 
   // kop
   const pc = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';

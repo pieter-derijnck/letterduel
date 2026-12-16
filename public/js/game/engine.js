@@ -97,7 +97,9 @@ export function createEngine({ store, words, now = Date.now }) {
         delta[u] = eloDelta(m.elo?.[u] ?? pl.elo, m.elo?.[o] ?? START_RATING, s);
         const pu = ps[m.players.indexOf(u)];
         put('players/' + u, {
-          ...pl, elo: pl.elo + delta[u], games: pl.games + 1, w: pl.w + (s === 1), l: pl.l + (s === 0), d: pl.d + (s === 0.5),
+          ...pl, elo: pl.elo + delta[u], games: pl.games + 1,
+          // piek en snelste tijd als vaste tellers: blijven ook als oude potjes uit de geschiedenis vallen
+          eloPeak: Math.max(pl.eloPeak ?? START_RATING, pl.elo, pl.elo + delta[u]), ...(pu.solved ? { bestMs: Math.min(pl.bestMs ?? Infinity, pu.ms) } : {}), w: pl.w + (s === 1), l: pl.l + (s === 0), d: pl.d + (s === 0.5),
           // voor gemiddelden: totaal punten, en pogingen van geraden duels
           ptsSum: (pl.ptsSum || 0) + res[u], solvedN: (pl.solvedN || 0) + (pu.solved ? 1 : 0), guessSum: (pl.guessSum || 0) + (pu.solved ? pu.n : 0),
         });
@@ -134,7 +136,7 @@ export function createEngine({ store, words, now = Date.now }) {
     const word = get('secrets/' + id)?.word;
     if (pl) {
       const ns = Math.max(100, R + delta);
-      put('players/' + s.uid, { ...pl, solo: ns, soloGames: pl.soloGames + 1, soloWins: pl.soloWins + (solved ? 1 : 0), soloBest: Math.max(pl.soloBest || START_RATING, ns) });
+      put('players/' + s.uid, { ...pl, solo: ns, soloGames: pl.soloGames + 1, soloWins: pl.soloWins + (solved ? 1 : 0), soloBest: Math.max(pl.soloBest || START_RATING, ns), ...(solved ? { soloBestMs: Math.min(pl.soloBestMs ?? Infinity, ms) } : {}) });
       addHistory(s.uid, { t, k: 's', id, w: word, wr: s.rating, d: ns - R, e: ns, me: { g: s.guesses || [], p: s.rows, ts: s.ts || [], s: solved, ms } }, 'solo', R, ns);
     }
     const done = { ...s, status: 'done', done: true, solved, ms, delta, word };
