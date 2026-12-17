@@ -6,7 +6,7 @@
 import { $, esc } from './ui/dom.js';
 import { t, lang, dec1 } from './i18n.js';
 import { rankOf, seasonGap, SEASON_BOOST, SEASON_MAX_LOSSES, ACH, ACH_LEVELS } from './game/logic.js';
-import { rankBadge, rankName, tiersIn, seasonBadges, achTile } from './ranks.js';
+import { rankBadge, cheaterBadge, rankName, tiersIn, seasonBadges, achTile } from './ranks.js';
 
 const locale = () => (lang === 'nl' ? 'nl-BE' : 'en-GB');
 const when = ts => new Date(ts).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -64,7 +64,7 @@ export function renderHistory(state) {
     : [`<b class="big">${esc(me.elo)}</b> ELO · <b>${esc(peak)}</b> ${t('h.peakElo')}`,
        `<b>${pc(me.w || 0, me.games)}</b> ${t('h.winW')} · <b>${esc(me.games || 0)}</b> duels (${esc(me.w || 0)}${t('h.res.w')} ${esc(me.l || 0)}${t('h.res.l')} ${esc(me.d || 0)}${t('h.res.d')})`,
        [avgP != null ? `<b>${avgP}</b> ${t('h.avgPts')}` : '', avgG ? `<b>${avgG}</b> ${t('h.avgGuesses')}` : '', bestTxt].filter(Boolean).join(' · '), streakTxt, seasonTxt];
-  $('hHead').innerHTML = `<div class="prow"><h1>${rank ? `<span class="rk">#${rank}</span> ` : ''}${esc(me?.name || name)}${self && me ? ` <span class="you">${t('h.you')}</span>` : ''}</h1>${me ? rankBadge(rating, 'lg') + seasonBadges(me) : ''}${extra || ''}</div>`
+  $('hHead').innerHTML = `<div class="prow"><h1${me?.banned ? ' class="cheat"' : ''}>${rank ? `<span class="rk">#${rank}</span> ` : ''}${esc(me?.name || name)}${self && me ? ` <span class="you">${t('h.you')}</span>` : ''}</h1>${me ? (me.banned ? cheaterBadge('lg') : rankBadge(rating, 'lg') + seasonBadges(me)) : ''}${extra || ''}</div>`
     + (me ? lines.filter(Boolean).map(l => `<div class="pline">${l}</div>`).join('') + achRow(me, self) : `<div class="lbl">${t(state.loading ? 'lb.loading' : self ? 'who.out' : 'h.noPlayer')}</div>`);
 
   // potjes + grafiek + details

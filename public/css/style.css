@@ -192,6 +192,10 @@ main:has(#v-ranglijst:not([hidden])){max-width:1500px}
 .lbrow:hover{background:var(--panel)}
 .lbrow.sel{background:var(--panel);border-color:var(--line)}
 .lbrow.me .nm{color:var(--near)}
+.lbrow.cheat .nm{color:#e5484d}
+.lbrow.cheat .v{color:#e5484d;opacity:.7}
+.rb.cheater{--rc:#e5484d;background:#e5484d;color:#fff;border-color:#e5484d;}
+.prow h1.cheat{color:#e5484d}
 .lbrow .rk{color:var(--mute);font-size:14px;text-align:right}
 .lbrow .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
 .lbrow .v{font-variant-numeric:tabular-nums;color:var(--mute)}

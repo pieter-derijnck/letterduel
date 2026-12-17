@@ -11,7 +11,7 @@ import { $, esc, fmt, modal, closeModal } from './ui/dom.js';
 import { planBotGame, botState } from './game/bot.js';
 import { t, lang, setLang, applyStatic, onLangChange, errText, dec1 } from './i18n.js';
 import { explainHtml, pointsLine } from './explain.js';
-import { rankBadge, seasonLine, seasonBadges, achText, levelName, showcaseHtml } from './ranks.js';
+import { rankBadge, cheaterBadge, seasonLine, seasonBadges, achText, levelName, showcaseHtml } from './ranks.js';
 import { play, playGuess, soundOn, setSound } from './sound.js';
 import { initShield } from './shield.js';
 import { initAdmin, loadAdmin } from './admin.js';
@@ -174,13 +174,20 @@ function renderMe() {
     : t('stats.noDuels');
   $('soloStats').textContent = me.soloGames ? t('stats.solo', { n: me.soloGames, w: me.soloWins, b: me.soloBest }) : t('stats.noSolo');
 }
-function lbList() { return [...players.entries()].filter(([, p]) => !p.banned).filter(([, p]) => lbMode === 'elo' ? (p.seasonGames ?? p.games) > 0 : (p.seasonSoloGames ?? p.soloGames) > 0).sort((a, b) => b[1][lbMode] - a[1][lbMode]); }
+const lbPlayed = p => lbMode === 'elo' ? (p.seasonGames ?? p.games) > 0 : (p.seasonSoloGames ?? p.soloGames) > 0;
+function lbList() { return [...players.entries()].filter(([, p]) => !p.banned && lbPlayed(p)).sort((a, b) => b[1][lbMode] - a[1][lbMode]); }
+/** Weergave: gerankte spelers met plaats, gebande spelers ertussen op hun rating maar zonder plaats (telt niet mee). */
+function lbRows() {
+  const ranked = lbList().map((e, i) => [...e, i + 1]);
+  const banned = [...players.entries()].filter(([, p]) => p.banned && lbPlayed(p)).map(e => [...e, null]);
+  return [...ranked, ...banned].sort((a, b) => b[1][lbMode] - a[1][lbMode] || (a[2] == null) - (b[2] == null));
+}
 function renderLB() {
   $('lbSeason').textContent = seasonLine();
   const q = $('lbSearch').value.trim().toLowerCase();
-  const list = lbList().map((e, i) => [...e, i + 1]).filter(([, p]) => !q || p.nameL?.includes(q) || p.name.toLowerCase().includes(q));
+  const list = lbRows().filter(([, p]) => !q || p.nameL?.includes(q) || p.name.toLowerCase().includes(q));
   $('lb').innerHTML = list.length
-    ? list.map(([id, p, rk]) => `<a class="lbrow${id === myId ? ' me' : ''}" href="${profLink(id)}" data-id="${esc(id)}"><span class="rk">${rk}</span><span class="nm">${esc(p.name)}${seasonBadges(p, lbMode, true)}${rankBadge(p[lbMode], 'sm')}</span><span class="v">${esc(p[lbMode])}</span></a>`).join('')
+    ? list.map(([id, p, rk]) => `<a class="lbrow${id === myId ? ' me' : ''}${p.banned ? ' cheat' : ''}" href="${profLink(id)}" data-id="${esc(id)}"><span class="rk">${rk ?? '–'}</span><span class="nm">${esc(p.name)}${p.banned ? cheaterBadge('sm') : seasonBadges(p, lbMode, true) + rankBadge(p[lbMode], 'sm')}</span><span class="v">${esc(p[lbMode])}</span></a>`).join('')
     : `<p class="empty">${t(myId && !playersLoaded ? 'lb.loading' : q ? 'fr.noPlayers' : 'lb.empty')}</p>`;
   markSelected();
 }

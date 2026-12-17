@@ -488,8 +488,8 @@ export function createEngine({ store, words, now = Date.now }) {
     if (cur.id === id) return;
     const pls = store.entries().filter(([p]) => /^players\/[^/]+$/.test(p)).map(([p, d]) => [p.split('/')[1], d]);
     const top = {
-      elo: pls.filter(([, p]) => p.seasonGames > 0).sort((a, b) => b[1].elo - a[1].elo).slice(0, 3).map(([uid, p]) => ({ uid, name: p.name, rating: p.elo })),
-      solo: pls.filter(([, p]) => p.seasonSoloGames > 0).sort((a, b) => b[1].solo - a[1].solo).slice(0, 3).map(([uid, p]) => ({ uid, name: p.name, rating: p.solo })),
+      elo: pls.filter(([, p]) => p.seasonGames > 0 && !p.banned).sort((a, b) => b[1].elo - a[1].elo).slice(0, 3).map(([uid, p]) => ({ uid, name: p.name, rating: p.elo })),
+      solo: pls.filter(([, p]) => p.seasonSoloGames > 0 && !p.banned).sort((a, b) => b[1].solo - a[1].solo).slice(0, 3).map(([uid, p]) => ({ uid, name: p.name, rating: p.solo })),
     };
     put('seasons/' + cur.id, { id: cur.id, start: cur.start, end: t, top });
     for (const [uid, p] of pls) {

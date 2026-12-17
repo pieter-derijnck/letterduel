@@ -15,6 +15,11 @@ export function rankBadge(rating, cls = '') {
   return `<span class="rb ${cls}" style="--rc:${r.color}" title="${esc(rankName(r))}">${esc(rankName(r))}</span>`;
 }
 
+/** Badge voor permanent gebande spelers (rood, vervangt de rang). */
+export function cheaterBadge(cls = '') {
+  return `<span class="rb cheater ${cls}" title="${esc(t('rank.cheaterTip'))}">${esc(t('rank.cheater'))}</span>`;
+}
+
 /** Rang-grenzen tussen lo en hi, van hoog naar laag: [{ r, top, bottom }]. */
 export function tiersIn(lo, hi) {
   const out = [];
