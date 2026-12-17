@@ -1,0 +1,5 @@
+Letterduel draait op http://localhost:3999  (data: /tmp/e2e/db.json)
+migratie season-start-600-2026-12: 5 {"u_LeD30hgwVTRrq6EfTcJV":{"name":"alfa","elo":600,"solo":763},"u_4a0foLaEftz2IonqTUYe":{"name":"beta","elo":600,"solo":600}}
+migratie history-backfill-2026-12-16: 5 {"u_LeD30hgwVTRrq6EfTcJV":{"name":"alfa","elo":600,"solo":763},"u_4a0foLaEftz2IonqTUYe":{"name":"beta","elo":600,"solo":600}}
+migratie achievements-backfill-2026-12-16: 2 {"u_LeD30hgwVTRrq6EfTcJV":{"name":"alfa","al":{"ace":4,"solostreak":2,"duels":3,"solos":1,"rating":1,"greens":1}},"u_4a0foLaEftz2IonqTUYe":{"name":"beta","al":{"duels":3}}}
+migratie achievements-levels-2026-12-16: 2 {"u_LeD30hgwVTRrq6EfTcJV":{"name":"alfa","al":{"ace":4,"solostreak":2,"duels":3,"solos":1,"rating":1,"greens":1}},"u_4a0foLaEftz2IonqTUYe":{"name":"beta","al":{"duels":3}}}

@@ -313,3 +313,9 @@ button.ach{cursor:pointer}
 .achPop .ach{cursor:default;flex:none}
 .achPop.out{opacity:0;transform:translateY(12px)}
 @keyframes achIn{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}
+
+/* anti-screenshot: bord en toetsenbord zwart als het venster niet actief is */
+#board,#kb,#oppMini{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+html.shield #board,html.shield #kb,html.shield #oppMini{background:#000;border-radius:12px;filter:brightness(0);transition:none}
+html.shield #game .shieldNote{display:block}
+.shieldNote{display:none;text-align:center;color:var(--mute);font-size:13px;margin-top:6px}

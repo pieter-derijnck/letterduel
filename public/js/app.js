@@ -13,6 +13,7 @@ import { t, lang, setLang, applyStatic, onLangChange, errText, dec1 } from './i1
 import { explainHtml, pointsLine } from './explain.js';
 import { rankBadge, seasonLine, seasonBadges, achText, levelName, showcaseHtml } from './ranks.js';
 import { play, playGuess, soundOn, setSound } from './sound.js';
+import { initShield } from './shield.js';
 import { rankOf } from './game/logic.js';
 import { setupHistory, renderHistory } from './history.js';
 
@@ -373,6 +374,8 @@ function showResult({ word, oppName, A, B, pa, pb, note, rematch }) {
     catch (err) { toast(t('err.generic') + errText(err)); }
   };
 }
+
+initShield(() => !!game && game.live && !game.done);
 
 /* ---------- het speelbord ---------- */
 const KB = ['qwertyuiop', 'asdfghjkl', '>zxcvbnm<'];
