@@ -20,7 +20,7 @@
  *   solos/{id}                    solo-potje
  *   secrets/{id}                  het geheime woord (nooit leesbaar voor spelers)
  */
-import { DUEL_MS, START_RATING, evalGuess, points, eloDelta, soloDelta, streakBonus, seasonBonus, seasonId, dayId, achBump, achLevels } from './logic.js';
+import { DUEL_MS, START_RATING, evalGuess, points, eloDelta, soloDelta, streakBonus, seasonBonus, seasonId, dayId, achBump, achLevels, trimHistory } from './logic.js';
 import { newId, parentOf } from '../api/query.js';
 import { createAnalyzer, population, playerReport, SUS_CONF } from './anticheat.js';
 
@@ -28,7 +28,6 @@ export const QUEUE_MS = 60000;        // hoe lang een plek in de wachtrij geldig
 export const START_GRACE_MS = 45000;  // binnen deze tijd moet je aan een duel beginnen
 export const LATE_MS = 3000;          // speling op de duur (netwerkvertraging)
 export const SOLO_MAX_MS = 30 * 60000;
-export const HIST_GAMES = 50;   // bewaarde potjes per speler (met bord)
 export const HIST_POINTS = 500; // bewaarde punten voor de ELO-grafiek // een verlaten solo-potje telt na 30 min als niet geraden
 const BAN_BLOCKS = new Set(['queue', 'challenge', 'respond', 'soloStart', 'dailyStart']);
 export const INVITE_MS = 600000;      // uitdagingen vervallen na 10 min
@@ -69,10 +68,10 @@ export function createEngine({ store, words, now = Date.now }) {
   const livePath = (mid, uid) => `matches/${mid}/live/${uid}`;
 
   /* ---------- geschiedenis: laatste potjes + ELO-verloop per speler ---------- */
-  // history/{uid} = { games: [nieuwste eerst, max HIST_GAMES], elo: [[t, rating]], solo: [[t, rating]] }
+  // history/{uid} = { games: [nieuwste eerst, max HIST_GAMES duels + HIST_GAMES solo's], elo: [[t, rating]], solo: [[t, rating]] }
   function addHistory(uid, entry, graph, before, after) {
     const h = get('history/' + uid) || { games: [], elo: [], solo: [] };
-    const out = { ...h, games: [entry, ...(h.games || [])].slice(0, HIST_GAMES) };
+    const out = { ...h, games: trimHistory([entry, ...(h.games || [])]) };
     if (graph) {
       let pts = h[graph] || [];
       if (!pts.length) pts = [[entry.t - 1, before]]; // startpunt van de grafiek
@@ -318,6 +317,36 @@ export function createEngine({ store, words, now = Date.now }) {
       const p = get(dPlay(uid));
       if (!p) fail('not_found');
       return finishDaily(uid, p, false);
+    },
+
+    /** Twee spelers vergelijken: stats naast elkaar en hun onderlinge duels (alle bewaarde potjes). */
+    compare({ a, b }) {
+      if (typeof a !== 'string' || typeof b !== 'string' || a === b) fail('bad_args');
+      const stats = uid => {
+        const p = get('players/' + uid);
+        if (!p) fail('no_player', 'speler bestaat niet');
+        const ana = get('secrets/ana_' + uid), effs = ana?.v === ANA_V ? Object.values(ana.g || {}).flatMap(g => (g.a || []).map(x => x.eff)) : [];
+        const per = (x, n) => n ? Math.round(1000 * x / n) / 10 : null;
+        return { uid, name: p.name, banned: !!p.banned, elo: p.elo, eloPeak: p.eloPeak ?? p.elo, solo: p.solo, soloBest: p.soloBest ?? p.solo,
+          games: p.games || 0, w: p.w || 0, l: p.l || 0, d: p.d || 0, winPct: per(p.w || 0, p.games),
+          avgPts: p.games ? Math.round((p.ptsSum || 0) / p.games) : null, solvePct: per(p.solvedN || 0, p.games), avgGuesses: p.solvedN ? Math.round(100 * (p.guessSum || 0) / p.solvedN) / 100 : null,
+          bestMs: p.bestMs ?? null, bestStreak: p.bestStreak || 0, soloGames: p.soloGames || 0, soloPct: per(p.soloWins || 0, p.soloGames), soloBestMs: p.soloBestMs ?? null, soloBestStreak: p.soloBestStreak || 0,
+          ach: Object.values(p.al || {}).reduce((s, x) => s + (x || 0), 0), acc: effs.length >= 10 ? per(effs.reduce((s, x) => s + Math.max(0, Math.min(1, x)), 0), effs.length) : null, accN: effs.length };
+      };
+      const A = stats(a), B = stats(b);
+      const list = [];
+      for (const [path, m] of store.entries()) {
+        const s = path.split('/');
+        if (s.length !== 2 || s[0] !== 'matches' || m?.status !== 'done' || !m.res || !m.players?.includes(a) || !m.players.includes(b)) continue;
+        if (m.mode !== 'ranked' && m.mode !== 'private') continue;
+        const pa = get(pPath(s[1], a)) || {}, pb = get(pPath(s[1], b)) || {};
+        list.push({ id: s[1], t: m.doneAt ?? m.createdAt ?? 0, k: m.mode === 'ranked' ? 'r' : 'p', w: m.word, r: [m.res[a] ?? 0, m.res[b] ?? 0],
+          n: [pa.solved ? pa.n : null, pb.solved ? pb.n : null], ms: [pa.solved ? pa.ms : null, pb.solved ? pb.ms : null], d: m.mode === 'ranked' && m.delta ? m.delta[a] ?? null : null });
+      }
+      list.sort((x, y) => y.t - x.t);
+      const h2h = { n: list.length, a: list.filter(g => g.r[0] > g.r[1]).length, b: list.filter(g => g.r[0] < g.r[1]).length, d: list.filter(g => g.r[0] === g.r[1]).length,
+        elo: list.reduce((s, g) => s + (g.d || 0), 0), solvedA: list.filter(g => g.n[0]).length, solvedB: list.filter(g => g.n[1]).length, games: list.slice(0, 20) };
+      return { a: A, b: B, h2h };
     },
 
     /** Admin: verdachte spelers met redenen en zekerheid (alleen admins). */

@@ -140,7 +140,7 @@ test('solo-ELO: minstens +8 bij raden, hooguit -25 bij falen, snelheid telt', as
 });
 
 test('geschiedenis: na 50 potjes vallen alleen oude borden weg, tellers blijven', async () => {
-  const { createEngine, HIST_GAMES } = await import('../public/js/game/engine.js');
+  const { createEngine } = await import('../public/js/game/engine.js'); const { HIST_GAMES } = await import('../public/js/game/logic.js');
   const docs = new Map(); let t = 0;
   const store = { get: p => docs.get(p) ?? null, put: (p, d) => (d == null ? docs.delete(p) : docs.set(p, structuredClone(d))), entries: () => [...docs] };
   const ANS = ['crane', 'ghost', 'plumb', 'brick', 'slate'];
@@ -346,4 +346,32 @@ test('anti-cheat: analyse, admin-rapport, time-out en ban', async () => {
   assert.throws(() => e.call(B, 'queue'), /geschorst/);
   e.call(A, 'adminAction', { target: 'b', kind: 'unban' }); assert.equal(docs.get('players/b').banned, undefined);
   assert.throws(() => e.call(B, 'adminAction', { target: 'a', kind: 'ban' }), /toegang/);
+});
+
+test('geschiedenis: 50 duels en 50 solo\'s apart, duels terugzetten uit matches/', async () => {
+  const { trimHistory } = await import('../public/js/game/logic.js');
+  const { restoreDuelHistory } = await import('../server/migrations.js');
+  const solos = Array.from({ length: 60 }, (_, i) => ({ t: 1000 + i, k: 's', id: 's' + i, me: {} }));
+  const duels = Array.from({ length: 55 }, (_, i) => ({ t: 500 + i, k: 'r', id: 'm' + i, me: {} }));
+  const kept = trimHistory([...solos, ...duels].sort((a, b) => b.t - a.t));
+  assert.equal(kept.filter(g => g.k === 's').length, 50);
+  assert.equal(kept.filter(g => g.k !== 's').length, 50);
+  // store: speler a met enkel solo's in de geschiedenis, 3 duels in matches/
+  const docs = new Map([['players/a', { name: 'A' }], ['players/b', { name: 'B' }],
+    ['history/a', { games: solos.slice(0, 50).reverse().sort((x, y) => y.t - x.t), elo: [[99, 600], [100, 616], [200, 600]], solo: [] }]]);
+  docs.set('matches/m1', { status: 'done', mode: 'ranked', players: ['a', 'b'], res: { a: 1500, b: 0 }, word: 'crane', doneAt: 100, delta: { a: 99, b: -16 } });
+  docs.set('matches/m1/p/a', { rows: ['ggggg'], solved: true, ms: 9000 });
+  docs.set('matches/m2', { status: 'done', mode: 'private', players: ['b', 'a'], res: { a: 0, b: 1200 }, word: 'slate', doneAt: 150 });
+  docs.set('matches/m3', { status: 'done', mode: 'ranked', players: ['a', 'b'], res: { a: 0, b: 1300 }, word: 'pride', doneAt: 200 });
+  const st = { get: k => docs.get(k), put: (k, v) => docs.set(k, v), entries: () => [...docs.entries()] };
+  const r = restoreDuelHistory(st);
+  const h = docs.get('history/a');
+  assert.equal(h.games.filter(g => g.k === 's').length, 50);
+  assert.deepEqual(h.games.filter(g => g.k !== 's').map(g => g.id), ['m3', 'm2', 'm1']);
+  const m1 = h.games.find(g => g.id === 'm1');
+  assert.equal(m1.e, 616); assert.equal(m1.d, 16); assert.equal(m1.on, 'B'); assert.equal(m1.me.s, true);
+  assert.equal(h.games.find(g => g.id === 'm3').d, -16);
+  assert.equal(r.after.a.restored, 3);
+  // tweede keer: niets meer te doen
+  assert.equal(restoreDuelHistory(st).after.a, undefined);
 });

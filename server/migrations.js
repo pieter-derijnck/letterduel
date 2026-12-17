@@ -3,7 +3,7 @@
  * klaar zijn staan in secrets/migrations (niet leesbaar voor spelers), samen met
  * een back-up van wat er veranderd is, zodat het terug te zetten is.
  */
-import { START_RATING, eloDelta, soloDelta, streakBonus, seasonId, achBump, achLevels } from '../public/js/game/logic.js';
+import { START_RATING, trimHistory, eloDelta, soloDelta, streakBonus, seasonId, achBump, achLevels } from '../public/js/game/logic.js';
 
 const MIGRATIONS = [
   {
@@ -82,7 +82,55 @@ const MIGRATIONS = [
     id: 'achievements-levels-2026-12-16',
     run: achievementsBackfill,
   },
+  {
+    // Op vraag van de eigenaar (17 dec 2026): de laatste 50 apart per modus, en de duels
+    // die door solo's uit de geschiedenis geduwd waren terugzetten vanuit matches/.
+    id: 'history-per-mode-2026-12-17',
+    run: restoreDuelHistory,
+  },
 ];
+
+const histBoard = (p, lv) => ({ g: lv?.guesses || [], p: p?.rows || [], ts: p?.ts || [], s: !!p?.solved, ms: p?.ms ?? null, ...(p?.left ? { l: 1 } : {}), ...(lv?.aw ? { aw: lv.aw } : {}), ...(lv?.jumps ? { j: lv.jumps } : {}) });
+
+export function restoreDuelHistory({ get, put, entries }) {
+  const all = entries();
+  const names = new Map(all.filter(([p]) => /^players\/[^/]+$/.test(p)).map(([p, d]) => [p.split('/')[1], d?.name]));
+  const byUid = new Map();
+  for (const [p, m] of all) {
+    const s = p.split('/');
+    if (s.length !== 2 || s[0] !== 'matches' || m?.status !== 'done' || !m.res || !(m.mode === 'ranked' || m.mode === 'private')) continue;
+    for (const u of m.players) if (names.has(u)) (byUid.get(u) || byUid.set(u, []).get(u)).push([s[1], m]);
+  }
+  const after = {}, backup = {};
+  for (const [uid, list] of byUid) {
+    const h = get('history/' + uid) || { games: [], elo: [], solo: [] };
+    const have = new Set((h.games || []).map(g => g.k + g.id));
+    const pts = h.elo || [];
+    const added = [];
+    for (const [id, m] of list) {
+      const k = m.mode === 'ranked' ? 'r' : 'p';
+      if (have.has(k + id)) continue;
+      const i = m.players.indexOf(uid), o = m.players[1 - i], t = m.doneAt ?? m.createdAt ?? 0;
+      const g = { t, k, id, w: m.word, o, on: names.get(o) || '?', r: [m.res[uid] ?? 0, m.res[o] ?? 0],
+        me: histBoard(get(`matches/${id}/p/${uid}`), get(`matches/${id}/live/${uid}`)), op: histBoard(get(`matches/${id}/p/${o}`), get(`matches/${id}/live/${o}`)) };
+      if (k === 'r') {
+        // ELO na het potje uit de grafiek (zelfde tijdstip), anders uit het matchdocument
+        const j = pts.findIndex(x => x[0] === t);
+        if (j > 0) { g.e = pts[j][1]; g.d = pts[j][1] - pts[j - 1][1]; } else if (m.delta?.[uid] != null) g.d = m.delta[uid];
+        if (m.bonus?.[uid]) g.b = m.bonus[uid];
+        if (m.sbonus?.[uid]) g.sb = m.sbonus[uid];
+      }
+      added.push(g);
+    }
+    const games = trimHistory([...(h.games || []), ...added].sort((x, y) => y.t - x.t));
+    const before = (h.games || []).length;
+    if (!added.length && games.length === before) continue;
+    backup[uid] = (h.games || []).map(g => [g.k, g.id]);
+    put('history/' + uid, { ...h, games });
+    after[uid] = { name: names.get(uid), restored: games.length - before, duels: games.filter(g => g.k !== 's').length, solos: games.filter(g => g.k === 's').length };
+  }
+  return { after, backup };
+}
 
 export function replayFrom600({ get, put, entries }, t0 = Date.now()) {
   const all = entries();
@@ -151,8 +199,8 @@ export function replayFrom600({ get, put, entries }, t0 = Date.now()) {
         const { b, ...rest } = g;
         return { ...rest, d: r.d, e: r.e, ...(r.b ? { b: r.b } : {}) };
       });
-      const games = [...old, ...rebuilt.filter(g => !have.has(g.k + g.id))].sort((x, y) => y.t - x.t).slice(0, 50);
-      if (h || games.length || elo_pts.length || solo_pts.length) put('history/' + uid, { ...(h || {}), games, elo: start(elo_pts), solo: start(solo_pts) });
+      const games = [...old, ...rebuilt.filter(g => !have.has(g.k + g.id))].sort((x, y) => y.t - x.t); const kept = trimHistory(games);
+      if (h || games.length || elo_pts.length || solo_pts.length) put('history/' + uid, { ...(h || {}), games: kept, elo: start(elo_pts), solo: start(solo_pts) });
     }
   }
   put('seasons/current', { id: seasonId(t0), start: t0 });

@@ -350,3 +350,36 @@ button.danger{background:#b3261e}
 .abrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .abrow .tm{min-width:90px;font-variant-numeric:tabular-nums}
 .aboard button{align-self:flex-start;margin-top:4px}
+
+/* ---------- spelers vergelijken ---------- */
+.lbBtns{display:flex;gap:8px}
+.lbBtns .mystats{flex:1}
+a.btnlink{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 14px;border-radius:10px;color:var(--ink);text-decoration:none;font-weight:500;white-space:nowrap}
+a.btnlink.ghost{border:2px solid var(--line)}
+a.btnlink:hover{background:var(--panel)}
+.prow a.btnlink{min-height:44px;margin-left:8px}
+#v-vergelijk{max-width:820px;margin:0 auto;padding:20px 16px 40px}
+.cmpPicks{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;margin:12px 0 20px}
+.cmpPick{width:100%;min-height:44px;padding:0 12px;border-radius:10px;border:2px solid var(--line);background:var(--panel);color:var(--ink);font:inherit}
+.cmpHead{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;margin-bottom:16px}
+.cmpHead .r{text-align:right}
+.cmpName{display:block;font:800 26px/1.2 Rubik,sans-serif;color:var(--ink);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmpName.cheat{color:#e5484d}
+.cmpHead .rb{margin-left:0;margin-top:4px}
+.h2h{text-align:center}
+.h2hScore{font:800 40px/1 Rubik,sans-serif;font-variant-numeric:tabular-nums;color:var(--mute)}
+.h2hScore b{color:var(--ink)} .h2hScore b.best{color:var(--ok)}
+.cmpTable,.cmpGames{width:100%;border-collapse:collapse}
+.cmpTable th{font-weight:500;color:var(--mute);font-size:14px;text-align:center;padding:8px 6px;white-space:nowrap}
+.cmpTable td{width:40%;padding:8px 12px;font-variant-numeric:tabular-nums;font-size:17px}
+.cmpTable td:first-child{text-align:right}
+.cmpTable tr{border-bottom:1px solid var(--line)}
+.cmpTable td.best{color:var(--ok);font-weight:700}
+.cmpSub{margin:28px 0 8px;font:700 14px/1 Rubik,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.cmpGames td{padding:8px 10px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.cmpGames td.mid{text-align:center}
+.cmpGames td.mid .lbl{display:block}
+.cmpGames td.r{text-align:right}
+.cmpGames tr.res-w td:first-child{box-shadow:inset 4px 0 0 var(--ok)}
+.cmpGames tr.res-l td.r{box-shadow:inset -4px 0 0 var(--ok)}
+@media (max-width:560px){.cmpHead{grid-template-columns:1fr 1fr}.cmpHead .h2h{grid-column:1/-1;grid-row:2}.cmpName{font-size:19px}.h2hScore{font-size:30px}.cmpTable td{font-size:15px;padding:8px 6px}}

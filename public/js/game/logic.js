@@ -181,3 +181,11 @@ export function showcase(p) {
   return ACH.filter(a => al[a.id]).sort((a, b) => al[b.id] - al[a.id]).slice(0, 3).map(a => a.id);
 }
 
+
+/* ---------- geschiedenis ---------- */
+export const HIST_GAMES = 50;
+/** Nieuwste eerst; houdt HIST_GAMES duels én HIST_GAMES solo's, zodat solo's geen duels wegduwen. */
+export function trimHistory(games) {
+  const n = { s: 0, d: 0 };
+  return games.filter(g => ++n[g.k === 's' ? 's' : 'd'] <= HIST_GAMES);
+}

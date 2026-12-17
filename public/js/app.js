@@ -11,6 +11,7 @@ import { $, esc, fmt, modal, closeModal } from './ui/dom.js';
 import { planBotGame, botState } from './game/bot.js';
 import { t, lang, setLang, applyStatic, onLangChange, errText, dec1 } from './i18n.js';
 import { explainHtml, pointsLine } from './explain.js';
+import { initCompare, openCompare, compareLink, refreshCompare } from './compare.js';
 import { rankBadge, cheaterBadge, seasonLine, seasonBadges, achText, levelName, showcaseHtml } from './ranks.js';
 import { play, playGuess, soundOn, setSound } from './sound.js';
 import { initShield } from './shield.js';
@@ -32,13 +33,14 @@ function show(v) {
   // Ranglijst: links de lijst, rechts het profiel van wie je aanklikt.
   // Profiel ('geschiedenis'): hetzelfde profielpaneel, maar alleen jij en over de volle breedte.
   const page = v === 'geschiedenis' ? 'ranglijst' : v;
-  for (const s of ['spelen', 'ranglijst', 'vrienden', 'admin', 'game']) $('v-' + s).hidden = s !== page;
+  for (const s of ['spelen', 'ranglijst', 'vrienden', 'vergelijk', 'admin', 'game']) $('v-' + s).hidden = s !== page;
   $('v-ranglijst').classList.toggle('profPage', v === 'geschiedenis');
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
 }
 function route() {
   const h = location.hash.slice(1);
   if (h.startsWith('speler/')) { openProfile(decodeURIComponent(h.slice(7))); return show('ranglijst'); }
+  if (h.startsWith('vergelijk')) { const [a, b] = h.split('/').slice(1).map(x => x ? decodeURIComponent(x) : null); show('vergelijk'); return openCompare(a, b); }
   if (h === 'geschiedenis') openProfile(null);
   if (h === 'admin' && isAdmin) { show('admin'); return loadAdmin(); }
   show(['ranglijst', 'geschiedenis', 'vrienden'].includes(h) ? h : 'spelen');
@@ -61,7 +63,7 @@ function profState() {
   const pl = self ? me : (profPlayer || players.get(profileId) || null);
   const uid = profileId || myId;
   const rank = lbList().findIndex(([id]) => id === uid) + 1 || null;
-  return { self, uid, loading: !!myId && !pl, hist: self ? hist : profHist, me: pl, name: pl?.name || t('player'), extra: self ? '' : friendBtn(profileId), mode: lbMode, rank };
+  return { self, uid, loading: !!myId && !pl, hist: self ? hist : profHist, me: pl, name: pl?.name || t('player'), extra: (self ? '' : friendBtn(profileId)) + (myId ? `<a class="btnlink ghost" href="${compareLink(myId, self ? '' : profileId)}">${t('cmp.btn')}</a>` : ''), mode: lbMode, rank };
 }
 function renderProfile() { renderHistory(profState()); markSelected(); }
 addEventListener('hashchange', route);
@@ -788,7 +790,7 @@ function startSession(user) {
     db.doc('players/' + myId).onSnapshot(s => {
       if (s.exists) { const was = me ? (me.al || {}) : null; me = s.data(); if (was) achPop(Object.entries(me.al || {}).filter(([id, l]) => l > (was[id] || 0))); renderMe(); renderLB(); onMatches(); renderProfile(); }
     }, () => {}),
-    db.collection('players').orderBy('elo', 'desc').limit(500).onSnapshot(s => { playersLoaded = true; players = new Map(s.docs.map(d => [d.id, d.data()])); renderLB(); renderFriends(); renderMatches(); }, () => {}),
+    db.collection('players').orderBy('elo', 'desc').limit(500).onSnapshot(s => { playersLoaded = true; players = new Map(s.docs.map(d => [d.id, d.data()])); renderLB(); renderFriends(); renderMatches(); refreshCompare(); }, () => {}),
     db.collection('requests').where('to', '==', myId).onSnapshot(s => { reqIn = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriends(); }, () => {}),
     db.collection('requests').where('from', '==', myId).onSnapshot(s => { reqOut = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriends(); }, () => {}),
     db.collection('matches').where('players', 'array-contains', myId).orderBy('createdAt', 'desc').limit(30).onSnapshot(s => { matches = s.docs.map(d => ({ id: d.id, ...d.data() })); onMatches(); matchesLoaded = true; }, () => {}),
@@ -861,5 +863,6 @@ $('pDuel').onclick = () => setMode('elo'); $('pSolo').onclick = () => setMode('s
 $('myStats').onclick = () => { if (myId) location.hash = profLink(myId); };
 renderLB(); renderFriends(); renderMatches();
 setupHistory(profState);
+initCompare(() => (myId ? db : null), () => players, () => myId);
 route(); renderProfile();
 boot();
