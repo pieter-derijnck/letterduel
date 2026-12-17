@@ -68,6 +68,7 @@ export function createAnalyzer({ VALID, ANS }) {
 }
 
 /* ---------- rapport per speler ---------- */
+const HUMAN_CEIL = 0.9; // gemiddelde efficiëntie van een heel sterke menselijke speler
 const PRIOR = { mu: 0.8, sd: 0.2, w: 150 }; // verwachting voor mensen, tot er genoeg eigen data is
 
 /** Gemiddelde en spreiding van alle geanalyseerde gokken (alle spelers), met prior. */
@@ -92,9 +93,12 @@ export function playerReport(games, pop) {
 
   // 1. kwaliteit van de gokken t.o.v. de rest (z-score)
   const mean = n ? G.reduce((s, x) => s + x.eff, 0) / n : 0;
-  const z = n ? (mean - pop.mu) / (pop.sd / Math.sqrt(n)) : 0;
+  // vergelijken met een sterke menselijke speler, niet met het gemiddelde: zo valt
+  // iemand die gewoon beter is dan de rest niet op, een solver wel
+  const ref = Math.max(HUMAN_CEIL, pop.mu + 0.06);
+  const z = n ? (mean - ref) / (pop.sd / Math.sqrt(n)) : 0;
   const top = n ? G.filter(x => x.eff >= 0.97).length / n : 0;
-  if (n >= 8) add('quality', Math.max(0, (z - 2) / 2) + (top >= 0.6 ? (top - 0.5) * 2 : 0), { eff: Math.round(mean * 100), top: Math.round(top * 100), z: Math.round(z * 10) / 10, n });
+  if (n >= 8) add('quality', Math.max(0, (z - 1) / 1.5) + (top >= 0.6 ? (top - 0.5) * 2 : 0), { eff: Math.round(mean * 100), top: Math.round(top * 100), z: Math.round(z * 10) / 10, ref: Math.round(ref * 100), n });
 
   // 2. sterke gokken bij veel kandidaten, heel snel
   const hard = G.filter(x => x.N >= 20 && x.dt != null);
