@@ -88,8 +88,10 @@ export function population(lists) {
 export function playerReport(games, pop) {
   const G = games.flatMap(g => (g.a || []).map(x => ({ ...x, g })));
   const n = G.length, reasons = [];
-  let score = 0;
-  const add = (id, w, vals) => { if (w > 0) { score += w; reasons.push({ id, w: Math.round(w * 100) / 100, ...vals }); } };
+  // stat: statistische signalen (tellen pas volledig mee bij genoeg gokken)
+  // flag: rode vlaggen die op zich al veel zeggen (tellen meteen volledig)
+  let stat = 0, flag = 0;
+  const add = (id, w, vals, red = false) => { if (w > 0) { red ? (flag += w) : (stat += w); reasons.push({ id, w: Math.round(w * 100) / 100, ...vals }); } };
 
   // 1. kwaliteit van de gokken t.o.v. de rest (z-score)
   const mean = n ? G.reduce((s, x) => s + x.eff, 0) / n : 0;
@@ -112,11 +114,19 @@ export function playerReport(games, pop) {
     if (cv < 0.3) add('steady', (0.3 - cv) * 5, { cv: Math.round(cv * 100) / 100, sec: Math.round(m / 100) / 10 });
   }
 
-  // 4. venster verlaten vlak voor een sterke gok (opzoeken in een ander venster)
-  const strong = G.filter(x => x.eff >= 0.95 && x.aw != null), awayStrong = strong.filter(x => x.aw >= 1500);
-  const weak = G.filter(x => x.eff < 0.95 && x.aw != null), awayWeak = weak.filter(x => x.aw >= 1500);
-  const rs = strong.length ? awayStrong.length / strong.length : 0, rw = weak.length ? awayWeak.length / weak.length : 0;
-  if (awayStrong.length >= 3 && rs >= 0.4 && rs > rw + 0.2) add('away', rs * 1.5, { k: awayStrong.length, of: strong.length });
+  // 4. venster verlaten en dan met een (bijna) perfecte gok terugkomen: de typische
+  //    "even opzoeken als ik vastzit". Vergeleken met hoe goed dezelfde speler gokt
+  //    als hij het venster niet verlaat (eigen basislijn).
+  const withAw = G.filter(x => x.aw != null), away = withAw.filter(x => x.aw >= 1500), here = withAw.filter(x => x.aw < 1500);
+  const avg = l => l.reduce((s, x) => s + x.eff, 0) / l.length;
+  if (away.length >= 3) {
+    const share = away.length / withAw.length, effA = avg(away), effH = here.length >= 5 ? avg(here) : null;
+    const w = share * 0.8 + Math.max(0, effA - 0.85) * 10 + (effH != null ? Math.max(0, effA - effH - 0.05) * 5 : 0);
+    if (effA >= 0.88 && w >= 0.5) add('away', w, { k: away.length, of: withAw.length, effA: Math.round(effA * 100), effH: effH == null ? '–' : Math.round(effH * 100) }, true);
+  }
+  // 4b. moeilijke posities (30+ mogelijke woorden) bijna altijd perfect opgelost
+  const hardP = G.filter(x => x.N >= 30), hardS = hardP.filter(x => x.eff >= 0.95);
+  if (hardP.length >= 4 && hardS.length / hardP.length >= 0.7) add('clutch', (hardS.length / hardP.length - 0.5) * 2.5, { k: hardS.length, of: hardP.length });
 
   // 5. woorden die in één keer verschijnen (sneller dan typen)
   const j = games.reduce((s, g) => s + (g.j || 0), 0), dg = games.filter(g => g.k !== 's').reduce((s, g) => s + (g.n || 0), 0);
@@ -124,13 +134,13 @@ export function playerReport(games, pop) {
 
   // 6. uitslagen: heel weinig pogingen, ELO-sprong
   const solved = games.filter(g => g.solved);
-  const avg = solved.length ? solved.reduce((s, g) => s + g.n, 0) / solved.length : 0;
-  if (solved.length >= 15 && avg <= 3.3) add('guesses', (3.5 - avg) * 1.5, { avg: Math.round(avg * 10) / 10, k: solved.length });
+  const avgN = solved.length ? solved.reduce((s, g) => s + g.n, 0) / solved.length : 0;
+  if (solved.length >= 15 && avgN <= 3.3) add('guesses', (3.5 - avgN) * 1.5, { avg: Math.round(avgN * 10) / 10, k: solved.length });
   const jump = games.filter(g => g.k === 'r' && g.d != null).slice(0, 10).reduce((s, g) => s + g.d, 0);
   if (jump >= 150) add('jump', (jump - 100) / 150, { d: jump });
 
-  const sampleF = Math.min(1, n / 25);
-  const conf = Math.round(100 * (1 - Math.exp(-score)) * sampleF);
+  const sampleF = Math.min(1, n / 25), score = stat * sampleF + flag;
+  const conf = Math.round(100 * (1 - Math.exp(-score)));
 
   // verdachtste potjes: hoogste gemiddelde eff, snelle sterke gokken, focusverlies
   const gs = games.filter(g => g.a?.length).map(g => {
@@ -138,7 +148,7 @@ export function playerReport(games, pop) {
     const s = e + 0.15 * g.a.filter(x => x.eff >= 0.97 && x.dt != null && x.dt < 6000).length + 0.1 * g.a.filter(x => x.aw >= 1500).length + 0.1 * (g.j || 0);
     return { ...g, eff: Math.round(e * 100), s };
   }).sort((a, b) => b.s - a.s).slice(0, 6);
-  return { conf, score: Math.round(score * 100) / 100, n, eff: Math.round(mean * 100), reasons, games: gs };
+  return { conf, score: Math.round(score * 100) / 100, n, eff: Math.round(mean * 100), away: away.length, reasons, games: gs };
 }
 
 export const SUS_CONF = 35; // vanaf deze zekerheid in de admin-inbox

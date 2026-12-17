@@ -467,7 +467,7 @@ export function createEngine({ store, words, now = Date.now }) {
     if (!summaryLogged) {
       summaryLogged = true;
       for (const r of reports().list.sort((a, b) => b.conf - a.conf).slice(0, 10))
-        console.log(`anti-cheat: ${get('players/' + r.uid)?.name} ${r.conf}% (${r.n} gokken, eff ${r.eff}%) ${r.reasons.map(x => x.id + '=' + JSON.stringify({ ...x, id: undefined })).join(' ')}`);
+        console.log(`anti-cheat: ${get('players/' + r.uid)?.name} ${r.conf}% (${r.n} gokken, eff ${r.eff}%, weg ${r.away}) ${r.reasons.map(x => x.id + '=' + JSON.stringify({ ...x, id: undefined })).join(' ')}`);
     }
     return false;
   }
