@@ -125,8 +125,9 @@ export function playerReport(games, pop) {
     if (effA >= 0.88 && w >= 0.5) add('away', w, { k: away.length, of: withAw.length, effA: Math.round(effA * 100), effH: effH == null ? '–' : Math.round(effH * 100) }, true);
   }
   // 4b. moeilijke posities (30+ mogelijke woorden) bijna altijd perfect opgelost
-  const hardP = G.filter(x => x.N >= 30), hardS = hardP.filter(x => x.eff >= 0.95);
-  if (hardP.length >= 4 && hardS.length / hardP.length >= 0.7) add('clutch', (hardS.length / hardP.length - 0.5) * 2.5, { k: hardS.length, of: hardP.length });
+  //     (sterke spelers halen hier ook veel, dus pas vanaf 90% topgokken)
+  const hardP = G.filter(x => x.N >= 30), hardS = hardP.filter(x => x.eff >= 0.97);
+  if (hardP.length >= 8 && hardS.length / hardP.length >= 0.9) add('clutch', (hardS.length / hardP.length - 0.8) * 8, { k: hardS.length, of: hardP.length });
 
   // 5. woorden die in één keer verschijnen (sneller dan typen)
   const j = games.reduce((s, g) => s + (g.j || 0), 0), dg = games.filter(g => g.k !== 's').reduce((s, g) => s + (g.n || 0), 0);
