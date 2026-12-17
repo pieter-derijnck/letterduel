@@ -12,11 +12,11 @@ import { planBotGame, botState } from './game/bot.js';
 import { t, lang, setLang, applyStatic, onLangChange, errText, dec1 } from './i18n.js';
 import { explainHtml, pointsLine } from './explain.js';
 import { initCompare, openCompare, compareLink, refreshCompare } from './compare.js';
-import { rankBadge, cheaterBadge, seasonLine, seasonBadges, achText, levelName, showcaseHtml } from './ranks.js';
+import { rankBadge, recapHtml, cheaterBadge, seasonLine, seasonBadges, achText, levelName, showcaseHtml } from './ranks.js';
 import { play, playGuess, soundOn, setSound } from './sound.js';
 import { initShield } from './shield.js';
 import { initAdmin, loadAdmin } from './admin.js';
-import { rankOf } from './game/logic.js';
+import { rankOf, SEASON_BOOST } from './game/logic.js';
 import { setupHistory, renderHistory } from './history.js';
 
 let VALID = new Set(), ANS = [];
@@ -405,6 +405,15 @@ function onHello(r) {
 }
 $('admReload').onclick = () => loadAdmin();
 
+/* ---------- seizoensoverzicht: één keer na een seizoenswissel ---------- */
+let recapShown = null;
+function showRecap() {
+  if (!me?.recap || recapShown === me.recap.s || game || !$('overlay').hidden) return;
+  recapShown = me.recap.s;
+  modal(recapHtml({ ...me, uid: myId }, SEASON_BOOST, START_RATING));
+  $('recapOk').onclick = () => { closeModal(); db.game('seenRecap').catch(() => {}); };
+}
+
 /* ---------- het speelbord ---------- */
 const KB = ['qwertyuiop', 'asdfghjkl', '>zxcvbnm<'];
 function buildBoard() {
@@ -788,7 +797,7 @@ function startSession(user) {
   db.game('hello').then(r => { onHello(r); return resumeSolo(); }).catch(err => { $('warn').hidden = false; $('warn').textContent = t('warn.profile') + errText(err); });
   unsubs.push(
     db.doc('players/' + myId).onSnapshot(s => {
-      if (s.exists) { const was = me ? (me.al || {}) : null; me = s.data(); if (was) achPop(Object.entries(me.al || {}).filter(([id, l]) => l > (was[id] || 0))); renderMe(); renderLB(); onMatches(); renderProfile(); }
+      if (s.exists) { const was = me ? (me.al || {}) : null; me = s.data(); if (was) achPop(Object.entries(me.al || {}).filter(([id, l]) => l > (was[id] || 0))); showRecap(); renderMe(); renderLB(); onMatches(); renderProfile(); }
     }, () => {}),
     db.collection('players').orderBy('elo', 'desc').limit(500).onSnapshot(s => { playersLoaded = true; players = new Map(s.docs.map(d => [d.id, d.data()])); renderLB(); renderFriends(); renderMatches(); refreshCompare(); }, () => {}),
     db.collection('requests').where('to', '==', myId).onSnapshot(s => { reqIn = s.docs.map(d => ({ id: d.id, ...d.data() })); renderFriends(); }, () => {}),

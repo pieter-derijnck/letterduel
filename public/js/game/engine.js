@@ -319,6 +319,12 @@ export function createEngine({ store, words, now = Date.now }) {
       return finishDaily(uid, p, false);
     },
 
+    /** Seizoensoverzicht gezien: niet meer tonen. */
+    seenRecap({ uid }) {
+      const pl = get('players/' + uid);
+      if (pl?.recap) { const { recap, ...rest } = pl; put('players/' + uid, rest); }
+      return { ok: true };
+    },
     /** Twee spelers vergelijken: stats naast elkaar en hun onderlinge duels (alle bewaarde potjes). */
     compare({ a, b }) {
       if (typeof a !== 'string' || typeof b !== 'string' || a === b) fail('bad_args');
@@ -516,16 +522,24 @@ export function createEngine({ store, words, now = Date.now }) {
     if (!cur) { put('seasons/current', { id, start: t }); return; }
     if (cur.id === id) return;
     const pls = store.entries().filter(([p]) => /^players\/[^/]+$/.test(p)).map(([p, d]) => [p.split('/')[1], d]);
-    const top = {
-      elo: pls.filter(([, p]) => p.seasonGames > 0 && !p.banned).sort((a, b) => b[1].elo - a[1].elo).slice(0, 3).map(([uid, p]) => ({ uid, name: p.name, rating: p.elo })),
-      solo: pls.filter(([, p]) => p.seasonSoloGames > 0 && !p.banned).sort((a, b) => b[1].solo - a[1].solo).slice(0, 3).map(([uid, p]) => ({ uid, name: p.name, rating: p.solo })),
+    // eindstand per modus (gebande spelers tellen niet mee); top 3 krijgt een badge, top 5 komt in het seizoensoverzicht
+    const standing = {
+      elo: pls.filter(([, p]) => p.seasonGames > 0 && !p.banned).sort((a, b) => b[1].elo - a[1].elo).map(([uid, p]) => ({ uid, name: p.name, rating: p.elo })),
+      solo: pls.filter(([, p]) => p.seasonSoloGames > 0 && !p.banned).sort((a, b) => b[1].solo - a[1].solo).map(([uid, p]) => ({ uid, name: p.name, rating: p.solo })),
     };
-    put('seasons/' + cur.id, { id: cur.id, start: cur.start, end: t, top });
+    const top = { elo: standing.elo.slice(0, 3), solo: standing.solo.slice(0, 3) };
+    const top5 = { elo: standing.elo.slice(0, 5), solo: standing.solo.slice(0, 5) };
+    put('seasons/' + cur.id, { id: cur.id, start: cur.start, end: t, top, top5 });
     for (const [uid, p] of pls) {
       const badges = [...(p.badges || [])];
       for (const m of ['elo', 'solo']) top[m].forEach((x, i) => { if (x.uid === uid) badges.push({ s: cur.id, m, p: i + 1 }); });
       const playedE = p.seasonGames > 0, playedS = p.seasonSoloGames > 0;
-      put('players/' + uid, { ...p, badges, prevElo: playedE ? p.elo : null, prevSolo: playedS ? p.solo : null,
+      // seizoensoverzicht: één keer getoond bij de eerste keer inloggen (actie seenRecap haalt het weg)
+      const place = (m, played, r, n) => { if (!played) return null; const i = standing[m].findIndex(x => x.uid === uid); return { r, rank: i >= 0 ? i + 1 : null, of: standing[m].length, n }; };
+      const recap = playedE || playedS ? { s: cur.id, elo: place('elo', playedE, p.elo, p.seasonGames), solo: place('solo', playedS, p.solo, p.seasonSoloGames),
+        badges: badges.filter(b => b.s === cur.id), top5 } : null;
+      const { recap: _old, ...rest } = p;
+      put('players/' + uid, { ...rest, badges, prevElo: playedE ? p.elo : null, prevSolo: playedS ? p.solo : null, ...(recap ? { recap } : {}),
         elo: START_RATING, solo: START_RATING, seasonGames: 0, seasonSoloGames: 0, seasonLosses: 0, seasonSoloLosses: 0 });
       if (playedE || playedS) {
         const h = get('history/' + uid);

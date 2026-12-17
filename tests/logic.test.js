@@ -375,3 +375,27 @@ test('geschiedenis: 50 duels en 50 solo\'s apart, duels terugzetten uit matches/
   // tweede keer: niets meer te doen
   assert.equal(restoreDuelHistory(st).after.a, undefined);
 });
+
+test('seizoenswissel: overzicht met eindstand, badges en top 5, één keer', async () => {
+  const { createEngine } = await import('../public/js/game/engine.js');
+  const docs = new Map(); let t = Date.UTC(2026, 11, 20, 12);
+  const store = { get: p => docs.get(p) ?? null, put: (p, d) => (d == null ? docs.delete(p) : docs.set(p, structuredClone(d))), entries: () => [...docs] };
+  const ANS = ['crane', 'ghost', 'plumb', 'brick', 'slate'];
+  const e = createEngine({ store, words: { VALID: new Set(ANS), ANS, wordRating: i => 600 + i * 100 }, now: () => t });
+  const us = ['a', 'b', 'c', 'd', 'e', 'f', 'x'].map((u, i) => ({ uid: u, name: 'P' + u }));
+  for (const u of us) e.call(u, 'hello');
+  e.tick();
+  us.forEach((u, i) => docs.set('players/' + u.uid, { ...docs.get('players/' + u.uid), elo: 700 + i * 10, seasonGames: u.uid === 'x' ? 0 : 3, solo: 650, seasonSoloGames: u.uid === 'a' ? 2 : 0 }));
+  t = Date.UTC(2027, 0, 1, 12); e.tick();
+  const f = docs.get('players/f'), a = docs.get('players/a'), x = docs.get('players/x');
+  assert.equal(f.recap.s, '2026-12');
+  assert.deepEqual([f.recap.elo.r, f.recap.elo.rank, f.recap.elo.of, f.recap.elo.n], [750, 1, 6, 3]);
+  assert.equal(f.recap.solo, null);
+  assert.deepEqual(f.recap.badges, [{ s: '2026-12', m: 'elo', p: 1 }]);
+  assert.deepEqual(f.recap.top5.elo.map(z => z.uid), ['f', 'e', 'd', 'c', 'b']);
+  assert.equal(a.recap.elo.rank, 6); assert.equal(a.recap.solo.rank, 1);
+  assert.equal(x.recap, undefined);
+  assert.equal(f.elo, 600); assert.equal(f.prevElo, 750);
+  e.call(us[5], 'seenRecap');
+  assert.equal(docs.get('players/f').recap, undefined);
+});

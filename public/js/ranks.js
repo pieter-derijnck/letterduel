@@ -84,3 +84,23 @@ export function showcaseHtml(p) {
   return ids.map(id => achTile(ACH.find(a => a.id === id), p, { sm: true })).join('');
 }
 export { ACH_LEVELS };
+
+/* ---------- seizoensoverzicht ---------- */
+/** HTML voor de popup na een seizoenswissel. p = speler (met recap, prevElo/prevSolo), boost = SEASON_BOOST. */
+export function recapHtml(p, boost, start) {
+  const r = p.recap;
+  const line = (m, x, prev) => {
+    if (!x) return '';
+    const bonus = prev > start ? `<div class="rcBonus">${esc(t('recap.bonus', { x: 1 + boost, r: prev }))}</div>` : `<div class="lbl">${esc(t('recap.noBonus'))}</div>`;
+    return `<div class="rcMode"><div class="lbl">${m === 'elo' ? 'Duel' : 'Solo'}</div><div class="rcElo"><b>${esc(x.r)}</b> ${m === 'elo' ? 'ELO' : 'solo-ELO'} ${rankBadge(x.r)}</div>
+      <div class="lbl">${esc(t('recap.place', { p: x.rank ?? '–', of: x.of, n: x.n }))}</div>${bonus}</div>`;
+  };
+  const top = (m, list) => list?.length ? `<div><div class="lbl">${esc(t('recap.top', { m: m === 'elo' ? 'Duel' : 'Solo' }))}</div><ol class="rcTop">${list.map((x, i) =>
+    `<li class="${x.uid === p.uid ? 'me' : ''}"><span>${MEDAL[i] || (i + 1) + '.'}</span> <span class="nm">${esc(x.name)}</span> <b>${esc(x.rating)}</b></li>`).join('')}</ol></div>` : '';
+  const badges = r.badges?.length ? `<div class="rcBadges">${r.badges.map(x => `<span class="sbadge p${x.p}">${MEDAL[x.p - 1]} ${esc(t('season.badge', { p: x.p, m: x.m === 'elo' ? 'Duel' : 'Solo', s: seasonName(x.s) }))}</span>`).join('')}</div>` : '';
+  return `<div class="recap"><h2>${esc(t('recap.title', { s: seasonName(r.s) }))}</h2><p class="sub" style="margin:0">${esc(t('recap.intro', { r: start }))}</p>
+    ${badges ? `<div class="lbl">${esc(t('recap.badges'))}</div>${badges}` : ''}
+    <div class="rcModes">${line('elo', r.elo, p.prevElo)}${line('solo', r.solo, p.prevSolo)}</div>
+    <div class="rcTops">${top('elo', r.top5?.elo)}${top('solo', r.top5?.solo)}</div>
+    <button class="go" id="recapOk">${esc(t('recap.ok'))}</button></div>`;
+}
