@@ -35,6 +35,7 @@
     <a href="#ranglijst" data-v="ranglijst" data-i18n="nav.leaderboard">Ranglijst</a>
     <a href="#geschiedenis" data-v="geschiedenis" data-i18n="nav.history">Profiel</a>
     <a href="#vrienden" data-v="vrienden"><span data-i18n="nav.friends">Vrienden</span> <span id="reqBadge"></span></a>
+    <a href="#admin" data-v="admin" id="navAdmin" hidden>Admin <span id="admBadge"></span></a>
   </nav>
   <div class="hdrR"><div id="who" data-i18n="who.connecting">Verbinden…</div><button type="button" class="sound" id="soundBtn">🔊</button><div class="langs" role="group" aria-label="Taal / Language"><button type="button" data-setlang="nl" title="Nederlands">NL</button><button type="button" data-setlang="en" title="English">EN</button></div></div>
 </header>
@@ -125,6 +126,11 @@
         </div>
       </div>
     </div>
+  </section>
+
+  <section id="v-admin" hidden>
+    <div class="arow"><h1>Admin · anti-cheat</h1><button class="ghost" id="admReload" data-i18n="btn.reload">Herladen</button></div>
+    <div id="adminBody"></div>
   </section>
 
   <section id="v-vrienden" hidden>

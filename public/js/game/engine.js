@@ -22,6 +22,7 @@
  */
 import { DUEL_MS, START_RATING, evalGuess, points, eloDelta, soloDelta, streakBonus, seasonBonus, seasonId, dayId, achBump, achLevels } from './logic.js';
 import { newId, parentOf } from '../api/query.js';
+import { createAnalyzer, population, playerReport, SUS_CONF } from './anticheat.js';
 
 export const QUEUE_MS = 60000;        // hoe lang een plek in de wachtrij geldig is zonder vernieuwen
 export const START_GRACE_MS = 45000;  // binnen deze tijd moet je aan een duel beginnen
@@ -29,6 +30,7 @@ export const LATE_MS = 3000;          // speling op de duur (netwerkvertraging)
 export const SOLO_MAX_MS = 30 * 60000;
 export const HIST_GAMES = 50;   // bewaarde potjes per speler (met bord)
 export const HIST_POINTS = 500; // bewaarde punten voor de ELO-grafiek // een verlaten solo-potje telt na 30 min als niet geraden
+const BAN_BLOCKS = new Set(['queue', 'challenge', 'respond', 'soloStart', 'dailyStart']);
 export const INVITE_MS = 600000;      // uitdagingen vervallen na 10 min
 
 export class GameError extends Error {
@@ -78,7 +80,8 @@ export function createEngine({ store, words, now = Date.now }) {
     }
     put('history/' + uid, out);
   }
-  const board = (p, lv) => ({ g: lv?.guesses || [], p: p?.rows || [], ts: p?.ts || [], s: !!p?.solved, ms: p?.ms ?? null, ...(p?.left ? { l: 1 } : {}) });
+  const board = (p, lv) => ({ g: lv?.guesses || [], p: p?.rows || [], ts: p?.ts || [], s: !!p?.solved, ms: p?.ms ?? null, ...(p?.left ? { l: 1 } : {}), ...(lv?.aw ? { aw: lv.aw } : {}), ...(lv?.jumps ? { j: lv.jumps } : {}) });
+  const awMs = x => Math.max(0, Math.min(600000, Math.round(+x) || 0));
 
   /* ---------- duel afrekenen ---------- */
   function settle(mid) {
@@ -150,7 +153,7 @@ export function createEngine({ store, words, now = Date.now }) {
       const ns = Math.max(100, R + delta);
       delta = ns - R;
       put('players/' + s.uid, { ...pl, solo: ns, seasonSoloGames: (pl.seasonSoloGames || 0) + 1, seasonSoloLosses: (pl.seasonSoloLosses || 0) + (solved ? 0 : 1), soloStreak: streak, soloBestStreak: Math.max(pl.soloBestStreak || 0, streak), soloGames: pl.soloGames + 1, soloWins: pl.soloWins + (solved ? 1 : 0), soloBest: Math.max(pl.soloBest || START_RATING, ns), ...(solved ? { soloBestMs: Math.min(pl.soloBestMs ?? Infinity, ms) } : {}) });
-      addHistory(s.uid, { t, k: 's', id, w: word, wr: s.rating, d: ns - R, e: ns, ...(bonus ? { b: bonus } : {}), ...(sbonus ? { sb: sbonus } : {}), me: { g: s.guesses || [], p: s.rows, ts: s.ts || [], s: solved, ms } }, 'solo', R, ns);
+      addHistory(s.uid, { t, k: 's', id, w: word, wr: s.rating, d: ns - R, e: ns, ...(bonus ? { b: bonus } : {}), ...(sbonus ? { sb: sbonus } : {}), me: { g: s.guesses || [], p: s.rows, ts: s.ts || [], aw: s.aw || [], s: solved, ms } }, 'solo', R, ns);
     }
     if (pl) award(s.uid, { k: 's', solved, n: s.n, ms, rows: s.rows });
     const done = { ...s, status: 'done', done: true, solved, ms, delta, bonus, sbonus, streak, before: R, word };
@@ -166,7 +169,8 @@ export function createEngine({ store, words, now = Date.now }) {
       const t = now(), pl = get('players/' + uid);
       if (!pl) put('players/' + uid, newPlayer(name, t));
       else put('players/' + uid, { ...pl, seen: t });
-      return { ok: true };
+      const ban = activeBan(uid);
+      return { ok: true, ...(ban ? { ban: { until: ban.until, reason: ban.reason || '' } } : {}), ...(isAdmin(uid) ? { admin: { flags: flagged().length } } : {}) };
     },
 
     /** Ranked: in de wachtrij of meteen gekoppeld. */
@@ -248,7 +252,7 @@ export function createEngine({ store, words, now = Date.now }) {
       return base;
     },
     /** Een gok in een duel. Het antwoord geeft alleen het kleurpatroon terug. */
-    guess({ uid, mid, word }) {
+    guess({ uid, mid, word, aw }) {
       liveMatch(uid, mid);
       const p = get(pPath(mid, uid));
       if (!p) fail('not_started', 'eerst starten');
@@ -260,7 +264,8 @@ export function createEngine({ store, words, now = Date.now }) {
       const solved = pattern === '22222', n = p.n + 1, done = solved || n === 6;
       // p (kleuren) is voor iedereen zichtbaar; de woorden zelf staan in live (afgeschermd)
       put(pPath(mid, uid), { ...p, rows: [...p.rows, pattern], ts: [...(p.ts || []), Math.min(DUEL_MS, el)], n, done, solved, ms: Math.min(DUEL_MS, el) });
-      put(livePath(mid, uid), { guesses: [...(get(livePath(mid, uid))?.guesses || []), word], cur: '' });
+      const lv = get(livePath(mid, uid)) || {};
+      put(livePath(mid, uid), { ...lv, guesses: [...(lv.guesses || []), word], aw: [...(lv.aw || []), awMs(aw)], cur: '' });
       if (done) settle(mid);
       return { pattern, n, done, solved };
     },
@@ -271,7 +276,9 @@ export function createEngine({ store, words, now = Date.now }) {
       const p = get(pPath(mid, uid));
       if (!p || p.done) return { ok: false };
       const lv = get(livePath(mid, uid)) || { guesses: [] };
-      if (lv.cur !== cur) put(livePath(mid, uid), { ...lv, cur });
+      // van leeg naar 5 letters in één update (250 ms): sneller dan typen
+      const jump = !(lv.cur || '').length && cur.length === 5;
+      if (lv.cur !== cur) put(livePath(mid, uid), { ...lv, cur, ...(jump ? { jumps: (lv.jumps || 0) + 1 } : {}) });
       return { ok: true };
     },
     quit({ uid, mid }) {
@@ -297,12 +304,12 @@ export function createEngine({ store, words, now = Date.now }) {
       put(dPlay(uid), { date, name: pl.name, start: t, rows: [], guesses: [], ts: [] });
       return { date, guesses: [], rows: [], elapsed: 0 };
     },
-    dailyGuess({ uid, word }) {
+    dailyGuess({ uid, word, aw }) {
       const p = get(dPlay(uid));
       if (!p) fail('not_found', 'geen woord van de dag bezig');
       if (typeof word !== 'string' || !/^[a-z]{5}$/.test(word) || !VALID.has(word)) fail('invalid_word', 'geen geldig woord');
       const pattern = evalGuess(word, get('secrets/daily_' + p.date).word);
-      const next = { ...p, rows: [...p.rows, pattern], guesses: [...p.guesses, word], ts: [...p.ts, now() - p.start] };
+      const next = { ...p, rows: [...p.rows, pattern], guesses: [...p.guesses, word], ts: [...p.ts, now() - p.start], aw: [...(p.aw || []), awMs(aw)] };
       if (pattern === '22222' || next.rows.length === 6) return { pattern, ...finishDaily(uid, next, pattern === '22222') };
       put(dPlay(uid), next);
       return { pattern, done: false };
@@ -311,6 +318,42 @@ export function createEngine({ store, words, now = Date.now }) {
       const p = get(dPlay(uid));
       if (!p) fail('not_found');
       return finishDaily(uid, p, false);
+    },
+
+    /** Admin: verdachte spelers met redenen en zekerheid (alleen admins). */
+    adminReport({ uid }) {
+      needAdmin(uid);
+      const { pop, list } = reports(), seen = get('secrets/acseen') || {};
+      const bans = Object.fromEntries(store.entries().filter(([p]) => p.startsWith('secrets/ban_')).map(([p, b]) => [p.slice(12), b]).filter(([u]) => activeBan(u)));
+      const pending = store.entries().filter(([p]) => p.startsWith('history/')).reduce((s, [p, h]) => { const a = get('secrets/ana_' + p.slice(8))?.g || {}; return s + (h.games || []).filter(x => x.me?.g?.length && !a[x.k + ':' + x.id]).length; }, 0);
+      return { pop: { mu: Math.round(pop.mu * 100), sd: Math.round(pop.sd * 100), n: pop.n }, pending, threshold: SUS_CONF,
+        list: list.map(r => ({ ...r, name: get('players/' + r.uid)?.name || '?', seen: seen[r.uid] || null, ban: bans[r.uid] || null, admin: isAdmin(r.uid) })).sort((a, b) => b.conf - a.conf),
+        bans: Object.entries(bans).map(([u, b]) => ({ uid: u, name: get('players/' + u)?.name || '?', ...b })) };
+    },
+    /** Admin: time-out, ban, opheffen of als bekeken markeren. */
+    adminAction({ uid, target, kind, hours, reason }) {
+      needAdmin(uid);
+      const pl = get('players/' + target);
+      if (!pl || typeof target !== 'string') fail('no_player', 'speler bestaat niet');
+      if (kind !== 'dismiss' && kind !== 'unban' && isAdmin(target)) fail('forbidden', 'een admin kan je niet bannen');
+      const t = now(), why = typeof reason === 'string' ? reason.slice(0, 200) : '';
+      if (kind === 'timeout') {
+        const h = Math.max(1, Math.min(24 * 90, +hours || 24));
+        put('secrets/ban_' + target, { until: t + h * 3600000, reason: why, by: uid, at: t });
+      } else if (kind === 'ban') {
+        put('secrets/ban_' + target, { until: null, reason: why, by: uid, at: t });
+        put('players/' + target, { ...pl, banned: true });
+      } else if (kind === 'unban') {
+        put('secrets/ban_' + target, null);
+        if (pl.banned) { const { banned, ...rest } = pl; put('players/' + target, rest); }
+      } else if (kind === 'dismiss') {
+        const r = reports().list.find(x => x.uid === target);
+        put('secrets/acseen', { ...(get('secrets/acseen') || {}), [target]: { conf: r?.conf ?? 0, at: t } });
+      } else fail('bad_args');
+      if (kind === 'timeout' || kind === 'ban') {
+        if (get('lobby/ranked')?.waiting?.uid === target) put('lobby/ranked', { waiting: null });
+      }
+      return { ok: true };
     },
 
     /** Tot 3 achievements uitlichten (je tegenstander ziet ze in een duel). */
@@ -341,13 +384,13 @@ export function createEngine({ store, words, now = Date.now }) {
       put('solos/' + id, { uid, rating: wordRating(i), status: 'live', rows: [], n: 0, start: t, createdAt: t });
       return { id, rating: wordRating(i) };
     },
-    soloGuess({ uid, id, word }) {
+    soloGuess({ uid, id, word, aw }) {
       const s = get('solos/' + id);
       if (!s || s.uid !== uid) fail('not_found');
       if (s.status !== 'live') fail('done', 'dit potje is al klaar');
       if (typeof word !== 'string' || !/^[a-z]{5}$/.test(word) || !VALID.has(word)) fail('invalid_word', 'geen geldig woord');
       const pattern = evalGuess(word, get('secrets/' + id).word);
-      const solved = pattern === '22222', next = { ...s, rows: [...s.rows, pattern], guesses: [...(s.guesses || []), word], ts: [...(s.ts || []), now() - s.start], n: s.n + 1 };
+      const solved = pattern === '22222', next = { ...s, rows: [...s.rows, pattern], guesses: [...(s.guesses || []), word], ts: [...(s.ts || []), now() - s.start], aw: [...(s.aw || []), awMs(aw)], n: s.n + 1 };
       if (solved || next.n === 6) return { pattern, ...finishSolo(id, next, solved) };
       put('solos/' + id, next);
       return { pattern, n: next.n, done: false };
@@ -393,6 +436,41 @@ export function createEngine({ store, words, now = Date.now }) {
     return { done: true, solved, n: res.n, ms: res.ms, word: get('secrets/daily_' + p.date)?.word, date: p.date };
   }
 
+  /* ---------- anti-cheat ---------- */
+  // secrets/admins = { uids }  ·  secrets/ban_{uid} = { until|null, reason, by, at }
+  // secrets/ana_{uid} = { g: { 'k:id': { t, k, id, w, n, solved, a, j, d } } }  ·  secrets/acseen = { uid: { conf, at } }
+  let analyzer = null;
+  const isAdmin = uid => !!get('secrets/admins')?.uids?.includes(uid);
+  const needAdmin = uid => { if (!isAdmin(uid)) fail('forbidden', 'geen toegang'); };
+  function activeBan(uid) {
+    const b = get('secrets/ban_' + uid);
+    if (!b) return null;
+    if (b.until != null && b.until <= now()) { put('secrets/ban_' + uid, null); return null; }
+    return b;
+  }
+  /** Eén nog niet geanalyseerd potje per tik (zo blijft de server vlot). */
+  function anaStep() {
+    for (const [path, h] of store.entries()) {
+      if (!path.startsWith('history/') || path.split('/').length !== 2) continue;
+      const uid = path.split('/')[1], key = 'secrets/ana_' + uid, ana = get(key) || { g: {} };
+      const g = (h.games || []).find(x => !ana.g[x.k + ':' + x.id] && x.me?.g?.length);
+      if (!g) continue;
+      analyzer ??= createAnalyzer(words);
+      const res = { t: g.t, k: g.k, id: g.id, w: g.w, n: g.me.p.length, solved: !!g.me.s, a: analyzer.analyze(g.me), ...(g.me.j ? { j: g.me.j } : {}), ...(g.d != null ? { d: g.d } : {}), ...(g.on ? { on: g.on } : {}) };
+      const all = { ...ana.g, [g.k + ':' + g.id]: res };
+      const keep = Object.entries(all).sort((a, b) => b[1].t - a[1].t).slice(0, 120);
+      put(key, { g: Object.fromEntries(keep) });
+      return true;
+    }
+    return false;
+  }
+  function reports() {
+    const anas = store.entries().filter(([p]) => p.startsWith('secrets/ana_')).map(([p, d]) => [p.slice(12), Object.values(d.g || {}).sort((a, b) => b.t - a.t)]);
+    const pop = population(anas.map(([, gs]) => gs.flatMap(g => g.a || [])));
+    return { pop, list: anas.map(([uid, gs]) => ({ uid, ...playerReport(gs, pop) })) };
+  }
+  const flagged = () => { const seen = get('secrets/acseen') || {}; return reports().list.filter(r => r.conf >= SUS_CONF && !(seen[r.uid] && r.conf < seen[r.uid].conf + 15)); };
+
   /* ---------- seizoenen ---------- */
   // seasons/current = { id, start }; seasons/{id} = { id, start, end, top: { elo: [...], solo: [...] } }
   // Bij een nieuwe maand: top 3 bewaren (badge), ELO van dit seizoen onthouden voor de inhaalbonus,
@@ -426,6 +504,7 @@ export function createEngine({ store, words, now = Date.now }) {
   function tick() {
     const t = now();
     seasonCheck(t);
+    anaStep();
     for (const [path, m] of store.entries()) {
       const s = path.split('/');
       if (s.length !== 2) continue;
@@ -453,6 +532,7 @@ export function createEngine({ store, words, now = Date.now }) {
       const fn = Object.hasOwn(actions, action) ? actions[action] : null;
       if (!fn) fail('bad_action', 'onbekende actie');
       if (args === null || typeof args !== 'object') fail('bad_args');
+      if (BAN_BLOCKS.has(action) && !(action === 'respond' && args.answer !== 'accept') && activeBan(user.uid)) fail('banned', 'je bent geschorst');
       return fn({ ...args, uid: user.uid, name: user.name });
     },
     tick,

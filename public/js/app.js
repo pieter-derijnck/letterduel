@@ -14,6 +14,7 @@ import { explainHtml, pointsLine } from './explain.js';
 import { rankBadge, seasonLine, seasonBadges, achText, levelName, showcaseHtml } from './ranks.js';
 import { play, playGuess, soundOn, setSound } from './sound.js';
 import { initShield } from './shield.js';
+import { initAdmin, loadAdmin } from './admin.js';
 import { rankOf } from './game/logic.js';
 import { setupHistory, renderHistory } from './history.js';
 
@@ -31,7 +32,7 @@ function show(v) {
   // Ranglijst: links de lijst, rechts het profiel van wie je aanklikt.
   // Profiel ('geschiedenis'): hetzelfde profielpaneel, maar alleen jij en over de volle breedte.
   const page = v === 'geschiedenis' ? 'ranglijst' : v;
-  for (const s of ['spelen', 'ranglijst', 'vrienden', 'game']) $('v-' + s).hidden = s !== page;
+  for (const s of ['spelen', 'ranglijst', 'vrienden', 'admin', 'game']) $('v-' + s).hidden = s !== page;
   $('v-ranglijst').classList.toggle('profPage', v === 'geschiedenis');
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
 }
@@ -39,6 +40,7 @@ function route() {
   const h = location.hash.slice(1);
   if (h.startsWith('speler/')) { openProfile(decodeURIComponent(h.slice(7))); return show('ranglijst'); }
   if (h === 'geschiedenis') openProfile(null);
+  if (h === 'admin' && isAdmin) { show('admin'); return loadAdmin(); }
   show(['ranglijst', 'geschiedenis', 'vrienden'].includes(h) ? h : 'spelen');
 }
 const profLink = id => '#speler/' + encodeURIComponent(id);
@@ -172,7 +174,7 @@ function renderMe() {
     : t('stats.noDuels');
   $('soloStats').textContent = me.soloGames ? t('stats.solo', { n: me.soloGames, w: me.soloWins, b: me.soloBest }) : t('stats.noSolo');
 }
-function lbList() { return [...players.entries()].filter(([, p]) => lbMode === 'elo' ? (p.seasonGames ?? p.games) > 0 : (p.seasonSoloGames ?? p.soloGames) > 0).sort((a, b) => b[1][lbMode] - a[1][lbMode]); }
+function lbList() { return [...players.entries()].filter(([, p]) => !p.banned).filter(([, p]) => lbMode === 'elo' ? (p.seasonGames ?? p.games) > 0 : (p.seasonSoloGames ?? p.soloGames) > 0).sort((a, b) => b[1][lbMode] - a[1][lbMode]); }
 function renderLB() {
   $('lbSeason').textContent = seasonLine();
   const q = $('lbSearch').value.trim().toLowerCase();
@@ -376,6 +378,23 @@ function showResult({ word, oppName, A, B, pa, pb, note, rematch }) {
 }
 
 initShield(() => !!game && game.live && !game.done);
+/* hoe lang het venster weg was sinds de vorige gok (voor de anti-cheat) */
+const away = { acc: 0, from: null };
+const goAway = () => { if (away.from == null) away.from = Date.now(); };
+const comeBack = () => { if (away.from != null) { away.acc += Date.now() - away.from; away.from = null; } };
+addEventListener('blur', goAway); addEventListener('focus', comeBack);
+document.addEventListener('visibilitychange', () => (document.hidden ? goAway() : comeBack()));
+function takeAway() { comeBack(); const a = away.acc; away.acc = 0; if (!document.hasFocus()) away.from = Date.now(); return a; }
+
+/* ---------- admin en schorsing ---------- */
+let isAdmin = false;
+function onHello(r) {
+  isAdmin = !!r?.admin;
+  $('navAdmin').hidden = !isAdmin;
+  if (isAdmin) { $('admBadge').textContent = r.admin.flags ? `(${r.admin.flags})` : ''; initAdmin(db); if (location.hash === '#admin') route(); }
+  if (r?.ban) { $('warn').hidden = false; $('warn').textContent = r.ban.until ? t('ban.timeout', { d: new Date(r.ban.until).toLocaleString(lang === 'nl' ? 'nl-BE' : 'en-GB') }) + (r.ban.reason ? ' ' + t('ban.reason', { r: r.ban.reason }) : '') : t('ban.perm') + (r.ban.reason ? ' ' + t('ban.reason', { r: r.ban.reason }) : ''); }
+}
+$('admReload').onclick = () => loadAdmin();
 
 /* ---------- het speelbord ---------- */
 const KB = ['qwertyuiop', 'asdfghjkl', '>zxcvbnm<'];
@@ -400,6 +419,7 @@ function paintKeys() {
 function say(t) { $('msg').textContent = t; }
 function newGame(o) {
   game = { guesses: [], pats: [], cur: '', done: false, start: 0, timer: null, ...o };
+  away.acc = 0; away.from = document.hasFocus() && !document.hidden ? null : Date.now();
   buildBoard(); show('game'); say('');
   $('gPts').textContent = ''; $('side').hidden = soloLike(game);
   setModeLabel();
@@ -598,7 +618,8 @@ async function submit() {
   } else {
     // De server kent het woord en geeft alleen het kleurpatroon terug.
     g.busy = true;
-    try { r = g.mode === 'daily' ? await db.game('dailyGuess', { word }) : g.mode === 'solo' ? await db.game('soloGuess', { id: g.sid, word }) : await db.game('guess', { mid: g.mid, word }); }
+    const aw = takeAway();
+    try { r = g.mode === 'daily' ? await db.game('dailyGuess', { word, aw }) : g.mode === 'solo' ? await db.game('soloGuess', { id: g.sid, word, aw }) : await db.game('guess', { mid: g.mid, word, aw }); }
     catch (err) {
       g.busy = false;
       if (err.code === 'invalid_word') return reject(t('g.invalid'));
@@ -755,7 +776,7 @@ function startSession(user) {
   setTimeout(() => { profileId = undefined; route(); }, 0);
   // Profiel aanmaken of bijwerken doet de spelmotor.
   dailySub();
-  db.game('hello').then(() => resumeSolo()).catch(err => { $('warn').hidden = false; $('warn').textContent = t('warn.profile') + errText(err); });
+  db.game('hello').then(r => { onHello(r); return resumeSolo(); }).catch(err => { $('warn').hidden = false; $('warn').textContent = t('warn.profile') + errText(err); });
   unsubs.push(
     db.doc('players/' + myId).onSnapshot(s => {
       if (s.exists) { const was = me ? (me.al || {}) : null; me = s.data(); if (was) achPop(Object.entries(me.al || {}).filter(([id, l]) => l > (was[id] || 0))); renderMe(); renderLB(); onMatches(); renderProfile(); }

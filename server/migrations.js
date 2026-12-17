@@ -67,6 +67,17 @@ const MIGRATIONS = [
     run: achievementsBackfill,
   },
   {
+    // Op vraag van de eigenaar (17 dec 2026): verborgen admin-rang, voorlopig alleen hij.
+    id: 'admin-owner-2026-12-17',
+    run({ get, put, entries }) {
+      const hit = entries().find(([p, d]) => /^players\/[^/]+$/.test(p) && d?.nameL === 'an0ther_dude');
+      if (!hit) return { skipped: 'speler niet gevonden' };
+      const uid = hit[0].split('/')[1], cur = get('secrets/admins')?.uids || [];
+      put('secrets/admins', { uids: [...new Set([...cur, uid])] });
+      return { after: { admin: uid } };
+    },
+  },
+  {
     // Achievements met levels: alle tellers opnieuw opbouwen uit de bewaarde potjes.
     id: 'achievements-levels-2026-12-16',
     run: achievementsBackfill,

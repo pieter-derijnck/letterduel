@@ -319,3 +319,24 @@ button.ach{cursor:pointer}
 html.shield #board,html.shield #kb,html.shield #oppMini{background:#000;border-radius:12px;filter:brightness(0);transition:none}
 html.shield #game .shieldNote{display:block}
 .shieldNote{display:none;text-align:center;color:var(--mute);font-size:13px;margin-top:6px}
+
+/* admin */
+.arow{display:flex;align-items:center;gap:14px;justify-content:space-between;flex-wrap:wrap}
+#v-admin h2{margin-top:24px}
+.acard{background:var(--panel);border-radius:14px;padding:14px 16px;margin:10px 0;border-left:5px solid var(--line)}
+.acard.hi{border-left-color:var(--acc)}.acard.mid{border-left-color:var(--near)}.acard.seen{opacity:.75}
+.ahead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.ahead .nm{font-weight:700;font-size:18px;color:var(--ink)}
+.conf{display:flex;align-items:center;gap:8px}
+.conf .bar{width:140px;height:8px;border-radius:4px;background:var(--tile);overflow:hidden}
+.conf .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--ok),var(--near),var(--acc))}
+.reasons{margin:8px 0;padding-left:20px}
+.reasons li{margin:3px 0}
+.agames{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+.agames td,.agames th{padding:5px 8px 5px 0;text-align:left;vertical-align:top;border-top:1px solid var(--line)}
+.gq{display:inline-block;padding:1px 6px;border-radius:6px;background:var(--tile);margin:1px 0;white-space:nowrap}
+.gq.warm{background:#5a4a1d}.gq.hot{background:#6a2a1f}
+.aact{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.aact .areason{flex:1 1 220px;width:auto}
+button.danger{background:#b3261e}
+.bad{color:var(--acc)}

@@ -1,0 +1,140 @@
+/**
+ * Anti-cheat: statistische detectie, in de geest van schaak-anti-cheat.
+ *
+ * Per gok (behalve de eerste: openingswoorden leer je vanbuiten) kijken we hoe
+ * goed die gok was: hoeveel mogelijke oplossingen hij gemiddeld overlaat,
+ * vergeleken met de beste gok uit een grote steekproef van alle toegelaten woorden.
+ *   eff = (N − E[gok]) ÷ (N − E[beste])   1 = zo goed als een solver, 0 = niets geleerd
+ * Eén sterke gok zegt niets. Wie bijna altijd een van de top-gokken kiest (ook als
+ * het niet de allerbeste is), scoort over veel gokken heen verdacht hoog. Daarbij
+ * komen denktijd, focusverlies vlak voor sterke gokken, supersnel "typen" en ELO-sprongen.
+ * De zekerheid groeit met het aantal gokken. Er wordt nooit automatisch gebant.
+ */
+const SAMPLE = 1500, MAX_CAND = 400;
+const code = w => [0, 1, 2, 3, 4].map(i => w.charCodeAt(i) - 97);
+const left = new Int8Array(26);
+/** Kleurpatroon als getal 0..242 (letter i telt 3^i), zelfde regels als evalGuess. */
+function pat(g, a) {
+  const st = [0, 0, 0, 0, 0];
+  for (let i = 0; i < 5; i++) { if (g[i] === a[i]) st[i] = 2; else left[a[i]]++; }
+  for (let i = 0; i < 5; i++) if (st[i] !== 2 && left[g[i]] > 0) { st[i] = 1; left[g[i]]--; }
+  let r = 0, m = 1;
+  for (let i = 0; i < 5; i++) { r += st[i] * m; m *= 3; left[a[i]] = 0; left[g[i]] = 0; }
+  return r;
+}
+const patNum = s => [...s].reduceRight((r, c) => r * 3 + +c, 0);
+const buckets = new Int32Array(243);
+/** Verwachte grootte van de overblijvende kandidatenlijst na gok g. */
+function expected(g, cands) {
+  buckets.fill(0);
+  for (const a of cands) buckets[pat(g, a)]++;
+  let s = 0;
+  for (let i = 0; i < 243; i++) s += buckets[i] * buckets[i];
+  return s / cands.length;
+}
+
+export function createAnalyzer({ VALID, ANS }) {
+  const ansC = ANS.map(code);
+  const all = [...VALID], step = Math.max(1, Math.floor(all.length / SAMPLE));
+  const sample = [];
+  for (let i = 0; i < all.length && sample.length < SAMPLE; i += step) sample.push(code(all[i]));
+
+  /** Analyse van één bord: { g: woorden, p: patronen, ts: tijden (ms), aw: weg-tijden (ms) }. */
+  function analyze(b) {
+    const g = b.g || [], p = b.p || [], out = [];
+    if (g.length < 2 || g.length !== p.length) return out;
+    let cands = ansC;
+    for (let i = 0; i < g.length; i++) {
+      const gc = code(g[i]);
+      if (i > 0 && cands.length >= 3) {
+        const N = cands.length;
+        // te veel kandidaten: vaste steekproef (de verhoudingen blijven gelijk)
+        const cs = N > MAX_CAND ? cands.filter((_, k) => k % Math.ceil(N / MAX_CAND) === 0) : cands, n = cs.length;
+        const e = expected(gc, cs);
+        let best = Infinity, worse = 0, same = 0;
+        for (const s of sample) { const x = expected(s, cs); if (x < best) best = x; if (x > e + 1e-9) worse++; else if (Math.abs(x - e) <= 1e-9) same++; }
+        for (const c of cs.length <= 60 ? cs : []) { const x = expected(c, cs); if (x < best) best = x; }
+        best = Math.min(best, e);
+        const eff = n - best > 1e-9 ? Math.max(0, (n - e) / (n - best)) : 1;
+        out.push({ i, N, eff: Math.round(eff * 1000) / 1000, pct: Math.round(1000 * (worse + same / 2) / sample.length) / 1000,
+          dt: b.ts?.[i] != null && b.ts?.[i - 1] != null ? b.ts[i] - b.ts[i - 1] : null, aw: b.aw?.[i] ?? null });
+      }
+      const pn = patNum(p[i]);
+      cands = cands.filter(a => pat(gc, a) === pn);
+    }
+    return out;
+  }
+  return { analyze };
+}
+
+/* ---------- rapport per speler ---------- */
+const PRIOR = { mu: 0.8, sd: 0.2, w: 150 }; // verwachting voor mensen, tot er genoeg eigen data is
+
+/** Gemiddelde en spreiding van alle geanalyseerde gokken (alle spelers), met prior. */
+export function population(lists) {
+  let n = 0, s = 0, s2 = 0;
+  for (const l of lists) for (const x of l) { n++; s += x.eff; s2 += x.eff * x.eff; }
+  const N = n + PRIOR.w;
+  const mu = (s + PRIOR.mu * PRIOR.w) / N;
+  const v = (s2 + (PRIOR.sd ** 2 + PRIOR.mu ** 2) * PRIOR.w) / N - mu * mu;
+  return { mu, sd: Math.max(0.08, Math.sqrt(Math.max(0, v))), n };
+}
+
+/**
+ * games: [{ t, k, id, w, n, solved, a: [analyse per gok], j: snelle invoer, d: ELO-verschil }], nieuwste eerst.
+ * Geeft { conf (0-100), score, n, reasons: [{ id, ...waarden }], games: [verdachtste potjes] }.
+ */
+export function playerReport(games, pop) {
+  const G = games.flatMap(g => (g.a || []).map(x => ({ ...x, g })));
+  const n = G.length, reasons = [];
+  let score = 0;
+  const add = (id, w, vals) => { if (w > 0) { score += w; reasons.push({ id, w: Math.round(w * 100) / 100, ...vals }); } };
+
+  // 1. kwaliteit van de gokken t.o.v. de rest (z-score)
+  const mean = n ? G.reduce((s, x) => s + x.eff, 0) / n : 0;
+  const z = n ? (mean - pop.mu) / (pop.sd / Math.sqrt(n)) : 0;
+  const top = n ? G.filter(x => x.eff >= 0.97).length / n : 0;
+  if (n >= 8) add('quality', Math.max(0, (z - 2) / 2) + (top >= 0.6 ? (top - 0.5) * 2 : 0), { eff: Math.round(mean * 100), top: Math.round(top * 100), z: Math.round(z * 10) / 10, n });
+
+  // 2. sterke gokken bij veel kandidaten, heel snel
+  const hard = G.filter(x => x.N >= 20 && x.dt != null);
+  const fast = hard.filter(x => x.eff >= 0.97 && x.dt < 6000);
+  if (fast.length >= 3 && fast.length / hard.length >= 0.5) add('fastStrong', 0.5 + fast.length / hard.length, { k: fast.length, of: hard.length });
+
+  // 3. denktijden verdacht gelijk (een script wacht vaak even lang)
+  const dts = G.map(x => x.dt).filter(x => x != null && x > 0);
+  if (dts.length >= 12) {
+    const m = dts.reduce((s, x) => s + x, 0) / dts.length, cv = Math.sqrt(dts.reduce((s, x) => s + (x - m) ** 2, 0) / dts.length) / m;
+    if (cv < 0.3) add('steady', (0.3 - cv) * 5, { cv: Math.round(cv * 100) / 100, sec: Math.round(m / 100) / 10 });
+  }
+
+  // 4. venster verlaten vlak voor een sterke gok (opzoeken in een ander venster)
+  const strong = G.filter(x => x.eff >= 0.95 && x.aw != null), awayStrong = strong.filter(x => x.aw >= 1500);
+  const weak = G.filter(x => x.eff < 0.95 && x.aw != null), awayWeak = weak.filter(x => x.aw >= 1500);
+  const rs = strong.length ? awayStrong.length / strong.length : 0, rw = weak.length ? awayWeak.length / weak.length : 0;
+  if (awayStrong.length >= 3 && rs >= 0.4 && rs > rw + 0.2) add('away', rs * 1.5, { k: awayStrong.length, of: strong.length });
+
+  // 5. woorden die in één keer verschijnen (sneller dan typen)
+  const j = games.reduce((s, g) => s + (g.j || 0), 0), dg = games.filter(g => g.k !== 's').reduce((s, g) => s + (g.n || 0), 0);
+  if (j >= 3 && j / Math.max(1, dg) >= 0.3) add('paste', 0.5 + j / Math.max(1, dg), { k: j, of: dg });
+
+  // 6. uitslagen: heel weinig pogingen, ELO-sprong
+  const solved = games.filter(g => g.solved);
+  const avg = solved.length ? solved.reduce((s, g) => s + g.n, 0) / solved.length : 0;
+  if (solved.length >= 15 && avg <= 3.3) add('guesses', (3.5 - avg) * 1.5, { avg: Math.round(avg * 10) / 10, k: solved.length });
+  const jump = games.filter(g => g.k === 'r' && g.d != null).slice(0, 10).reduce((s, g) => s + g.d, 0);
+  if (jump >= 150) add('jump', (jump - 100) / 150, { d: jump });
+
+  const sampleF = Math.min(1, n / 25);
+  const conf = Math.round(100 * (1 - Math.exp(-score)) * sampleF);
+
+  // verdachtste potjes: hoogste gemiddelde eff, snelle sterke gokken, focusverlies
+  const gs = games.filter(g => g.a?.length).map(g => {
+    const e = g.a.reduce((s, x) => s + x.eff, 0) / g.a.length;
+    const s = e + 0.15 * g.a.filter(x => x.eff >= 0.97 && x.dt != null && x.dt < 6000).length + 0.1 * g.a.filter(x => x.aw >= 1500).length + 0.1 * (g.j || 0);
+    return { ...g, eff: Math.round(e * 100), s };
+  }).sort((a, b) => b.s - a.s).slice(0, 6);
+  return { conf, score: Math.round(score * 100) / 100, n, eff: Math.round(mean * 100), reasons, games: gs };
+}
+
+export const SUS_CONF = 35; // vanaf deze zekerheid in de admin-inbox

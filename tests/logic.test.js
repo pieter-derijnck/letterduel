@@ -321,3 +321,29 @@ test('achievements: levels, uitlichten en met terugwerkende kracht', async () =>
   const pb = docs.get('players/a');
   assert.equal(pb.ac.ace, 3); assert.equal(pb.al.ace, 3); assert.equal(pb.ach, undefined);
 });
+
+test('anti-cheat: analyse, admin-rapport, time-out en ban', async () => {
+  const { createEngine } = await import('../public/js/game/engine.js');
+  const docs = new Map(); let t = Date.parse('2026-12-20T12:00:00Z');
+  const store = { get: p => docs.get(p) ?? null, put: (p, d) => (d == null ? docs.delete(p) : docs.set(p, structuredClone(d))), entries: () => [...docs] };
+  const ANS = ['crane', 'ghost', 'plumb', 'brick', 'slate', 'chewy', 'cheek', 'chest'];
+  const e = createEngine({ store, words: { VALID: new Set(ANS), ANS, wordRating: () => 700 }, now: () => t });
+  const A = { uid: 'a', name: 'Anna' }, B = { uid: 'b', name: 'Bob' };
+  e.call(A, 'hello'); e.call(B, 'hello');
+  docs.set('secrets/admins', { uids: ['a'] });
+  assert.ok(e.call(A, 'hello').admin); assert.equal(e.call(B, 'hello').admin, undefined);
+  const s = e.call(B, 'soloStart'), w = docs.get('secrets/' + s.id).word;
+  for (const g of ANS.filter(x => x !== w).slice(0, 2)) { t += 4000; e.call(B, 'soloGuess', { id: s.id, word: g, aw: 2500 }); }
+  t += 4000; e.call(B, 'soloGuess', { id: s.id, word: w });
+  e.tick();
+  const ana = docs.get('secrets/ana_b'); assert.equal(Object.keys(ana.g).length, 1);
+  assert.throws(() => e.call(B, 'adminReport'), /toegang/);
+  const rep = e.call(A, 'adminReport'); assert.equal(rep.list[0].uid, 'b'); assert.equal(rep.pending, 0);
+  e.call(A, 'adminAction', { target: 'b', kind: 'timeout', hours: 1, reason: 'test' });
+  assert.throws(() => e.call(B, 'soloStart'), /geschorst/); assert.equal(e.call(B, 'hello').ban.reason, 'test');
+  t += 3600_001; e.call(B, 'soloStart'); // time-out voorbij
+  e.call(A, 'adminAction', { target: 'b', kind: 'ban' }); assert.equal(docs.get('players/b').banned, true);
+  assert.throws(() => e.call(B, 'queue'), /geschorst/);
+  e.call(A, 'adminAction', { target: 'b', kind: 'unban' }); assert.equal(docs.get('players/b').banned, undefined);
+  assert.throws(() => e.call(B, 'adminAction', { target: 'a', kind: 'ban' }), /toegang/);
+});
