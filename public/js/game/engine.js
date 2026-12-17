@@ -365,6 +365,23 @@ export function createEngine({ store, words, now = Date.now }) {
         list: list.map(r => ({ ...r, name: get('players/' + r.uid)?.name || '?', seen: seen[r.uid] || null, ban: bans[r.uid] || null, admin: isAdmin(r.uid) })).sort((a, b) => b.conf - a.conf),
         bans: Object.entries(bans).map(([u, b]) => ({ uid: u, name: get('players/' + u)?.name || '?', ...b })) };
     },
+    /** Admin: proefrun van het seizoenseinde. Zelfde code als de echte wissel, maar alles wordt
+     *  enkel verzameld en teruggegeven: er wordt niets opgeslagen. */
+    adminSeasonPreview({ uid }) {
+      needAdmin(uid);
+      const t = now(), cur = get('seasons/current') || { id: seasonId(t), start: t };
+      const out = new Map();
+      seasonRollover(cur, t, (path, doc) => out.set(path, doc));
+      const season = out.get('seasons/' + cur.id);
+      const players = [...out].filter(([p]) => /^players\/[^/]+$/.test(p)).map(([p, after]) => {
+        const id = p.split('/')[1], before = get(p);
+        return { uid: id, name: after.name, banned: !!after.banned, elo: before.elo, solo: before.solo, games: before.seasonGames || 0, soloGames: before.seasonSoloGames || 0,
+          prevElo: after.prevElo, prevSolo: after.prevSolo, newBadges: (after.badges || []).length - (before.badges || []).length, recap: after.recap || null };
+      }).filter(x => x.recap || x.banned && (x.games || x.soloGames)).sort((a, b) => (b.elo ?? 0) - (a.elo ?? 0));
+      const mine = out.get('players/' + uid);
+      return { season: cur.id, at: t, writes: out.size, top: season.top, top5: season.top5, players,
+        me: mine?.recap ? { recap: mine.recap, prevElo: mine.prevElo, prevSolo: mine.prevSolo } : null };
+    },
     /** Admin: time-out, ban, opheffen of als bekeken markeren. */
     adminAction({ uid, target, kind, hours, reason }) {
       needAdmin(uid);
@@ -521,6 +538,11 @@ export function createEngine({ store, words, now = Date.now }) {
     const id = seasonId(t), cur = get('seasons/current');
     if (!cur) { put('seasons/current', { id, start: t }); return; }
     if (cur.id === id) return;
+    seasonRollover(cur, t, put);
+    put('seasons/current', { id, start: t });
+  }
+  /** De seizoenswissel zelf. `write` = put, of bij een proefrun (admin) een functie die enkel verzamelt. */
+  function seasonRollover(cur, t, write) {
     const pls = store.entries().filter(([p]) => /^players\/[^/]+$/.test(p)).map(([p, d]) => [p.split('/')[1], d]);
     // eindstand per modus (gebande spelers tellen niet mee); top 3 krijgt een badge, top 5 komt in het seizoensoverzicht
     const standing = {
@@ -529,7 +551,7 @@ export function createEngine({ store, words, now = Date.now }) {
     };
     const top = { elo: standing.elo.slice(0, 3), solo: standing.solo.slice(0, 3) };
     const top5 = { elo: standing.elo.slice(0, 5), solo: standing.solo.slice(0, 5) };
-    put('seasons/' + cur.id, { id: cur.id, start: cur.start, end: t, top, top5 });
+    write('seasons/' + cur.id, { id: cur.id, start: cur.start, end: t, top, top5 });
     for (const [uid, p] of pls) {
       const badges = [...(p.badges || [])];
       for (const m of ['elo', 'solo']) top[m].forEach((x, i) => { if (x.uid === uid) badges.push({ s: cur.id, m, p: i + 1 }); });
@@ -539,16 +561,15 @@ export function createEngine({ store, words, now = Date.now }) {
       const recap = playedE || playedS ? { s: cur.id, elo: place('elo', playedE, p.elo, p.seasonGames), solo: place('solo', playedS, p.solo, p.seasonSoloGames),
         badges: badges.filter(b => b.s === cur.id), top5 } : null;
       const { recap: _old, ...rest } = p;
-      put('players/' + uid, { ...rest, badges, prevElo: playedE ? p.elo : null, prevSolo: playedS ? p.solo : null, ...(recap ? { recap } : {}),
+      write('players/' + uid, { ...rest, badges, prevElo: playedE ? p.elo : null, prevSolo: playedS ? p.solo : null, ...(recap ? { recap } : {}),
         elo: START_RATING, solo: START_RATING, seasonGames: 0, seasonSoloGames: 0, seasonLosses: 0, seasonSoloLosses: 0 });
       if (playedE || playedS) {
         const h = get('history/' + uid);
-        if (h) put('history/' + uid, { ...h,
+        if (h) write('history/' + uid, { ...h,
           ...(playedE && h.elo?.length ? { elo: [...h.elo, [t, START_RATING]].slice(-HIST_POINTS) } : {}),
           ...(playedS && h.solo?.length ? { solo: [...h.solo, [t, START_RATING]].slice(-HIST_POINTS) } : {}) });
       }
     }
-    put('seasons/current', { id, start: t });
   }
 
   function tick() {

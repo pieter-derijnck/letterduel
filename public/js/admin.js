@@ -3,7 +3,9 @@
  * Toont verdachte spelers met redenen en zekerheid, de verdachtste potjes per gok,
  * en knoppen voor time-out, ban, opheffen en "bekeken".
  */
-import { $, esc } from './ui/dom.js';
+import { $, esc, modal, closeModal } from './ui/dom.js';
+import { recapHtml, seasonName, rankBadge } from './ranks.js';
+import { SEASON_BOOST, START_RATING } from './game/logic.js';
 import { t, lang, dec1, errText } from './i18n.js';
 
 let db = null, data = null, open = new Set(), openG = new Set(), busy = false, replay = null;
@@ -106,3 +108,31 @@ function confirmBox(card, b) {
   setTimeout(() => { if (b.isConnected && b.dataset.sure) { delete b.dataset.sure; b.textContent = b.dataset.label; } }, 4000);
   return false;
 }
+
+/* ---------- proefrun seizoenseinde (verandert niets) ---------- */
+let preview = null;
+export async function previewSeason() {
+  const box = $('adminSeason');
+  box.hidden = false; box.innerHTML = `<p class="empty">${t('lb.loading')}</p>`;
+  try { preview = await db.game('adminSeasonPreview'); renderPreview(); }
+  catch (err) { box.innerHTML = `<p class="empty">${esc(errText(err))}</p>`; }
+}
+function renderPreview() {
+  const p = preview, M = ['🥇', '🥈', '🥉', '4.', '5.'];
+  const list = (m, xs) => `<div><div class="lbl">${esc(t('recap.top', { m: m === 'elo' ? 'Duel' : 'Solo' }))}</div>${xs.length ? `<ol class="rcTop">${xs.map((x, i) => `<li><span>${M[i]}</span> <span class="nm">${esc(x.name)}</span> <b>${esc(x.rating)}</b></li>`).join('')}</ol>` : `<p class="lbl">${t('asp.none')}</p>`}</div>`;
+  const col = (r, prev, n) => n ? `${esc(r)} → ${START_RATING}${prev > START_RATING ? ` <span class="gq">×${1 + SEASON_BOOST}</span>` : ''}` : '<span class="lbl">–</span>';
+  const rows = p.players.map(x => `<tr><td>${esc(x.name)}${x.banned ? ` <span class="lbl">${t('asp.banned')}</span>` : ''}</td><td>${col(x.elo, x.prevElo, x.games)} <span class="lbl">(${x.games})</span></td><td>${col(x.solo, x.prevSolo, x.soloGames)} <span class="lbl">(${x.soloGames})</span></td>
+    <td>${(x.recap?.badges || []).map(b => ['🥇', '🥈', '🥉'][b.p - 1] + (b.m === 'elo' ? ' duel' : ' solo')).join(' ') || ''}</td><td>${x.recap ? `<button class="ghost sm" data-recap="${esc(x.uid)}">${t('asp.popup')}</button>` : ''}</td></tr>`).join('');
+  $('adminSeason').innerHTML = `<div class="acard"><div class="arow"><h2>${esc(t('asp.title', { s: seasonName(p.season) }))}</h2><button class="ghost" id="aspClose">✕</button></div>
+    <p class="sub" style="margin:0">${esc(t('asp.intro', { n: p.players.length, w: p.writes }))}</p>
+    <div class="rcTops">${list('elo', p.top5.elo)}${list('solo', p.top5.solo)}</div>
+    ${p.players.length ? `<table class="aspTable"><thead><tr><th>${t('asp.player')}</th><th>Duel</th><th>Solo</th><th>Badges</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="lbl">${t('asp.nobody')}</p>`}</div>`;
+}
+document.addEventListener('click', e => {
+  if (e.target.id === 'aspClose') { $('adminSeason').hidden = true; return; }
+  const id = e.target.closest?.('[data-recap]')?.dataset.recap;
+  if (!id || !preview) return;
+  const x = preview.players.find(y => y.uid === id);
+  modal(recapHtml({ uid: id, recap: x.recap, prevElo: x.prevElo, prevSolo: x.prevSolo }, SEASON_BOOST, START_RATING) + `<p class="lbl" style="margin:0;text-align:center">${t('asp.only')}</p>`);
+  $('recapOk').onclick = () => closeModal();
+});

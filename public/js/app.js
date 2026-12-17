@@ -15,7 +15,7 @@ import { initCompare, openCompare, compareLink, refreshCompare } from './compare
 import { rankBadge, recapHtml, cheaterBadge, seasonLine, seasonBadges, achText, levelName, showcaseHtml } from './ranks.js';
 import { play, playGuess, soundOn, setSound } from './sound.js';
 import { initShield } from './shield.js';
-import { initAdmin, loadAdmin } from './admin.js';
+import { initAdmin, loadAdmin, previewSeason } from './admin.js';
 import { rankOf, SEASON_BOOST } from './game/logic.js';
 import { setupHistory, renderHistory } from './history.js';
 
@@ -404,6 +404,7 @@ function onHello(r) {
   if (r?.ban) { $('warn').hidden = false; $('warn').textContent = r.ban.until ? t('ban.timeout', { d: new Date(r.ban.until).toLocaleString(lang === 'nl' ? 'nl-BE' : 'en-GB') }) + (r.ban.reason ? ' ' + t('ban.reason', { r: r.ban.reason }) : '') : t('ban.perm') + (r.ban.reason ? ' ' + t('ban.reason', { r: r.ban.reason }) : ''); }
 }
 $('admReload').onclick = () => loadAdmin();
+$('admSeason').onclick = () => previewSeason();
 
 /* ---------- seizoensoverzicht: één keer na een seizoenswissel ---------- */
 let recapShown = null;

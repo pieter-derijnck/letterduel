@@ -399,3 +399,13 @@ a.btnlink:hover{background:var(--panel)}
 .rcTop li{display:grid;grid-template-columns:28px 1fr auto;gap:6px;padding:4px 8px;border-radius:8px;font-variant-numeric:tabular-nums}
 .rcTop li.me{background:var(--bg);color:var(--near)}
 .rcTop .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* admin: proefrun seizoenseinde */
+.abtns{display:flex;gap:8px;flex-wrap:wrap}
+#adminSeason{margin-bottom:16px}
+#adminSeason .acard{display:grid;gap:12px}
+#adminSeason h2{margin:0}
+.aspTable{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.aspTable th{text-align:left;color:var(--mute);font-weight:500;font-size:13px;padding:6px 8px}
+.aspTable td{padding:6px 8px;border-top:1px solid var(--line)}
+button.sm{min-height:32px;padding:0 10px;font-size:13px}

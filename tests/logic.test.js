@@ -399,3 +399,22 @@ test('seizoenswissel: overzicht met eindstand, badges en top 5, één keer', asy
   e.call(us[5], 'seenRecap');
   assert.equal(docs.get('players/f').recap, undefined);
 });
+
+test('admin: proefrun seizoenseinde verandert niets', async () => {
+  const { createEngine } = await import('../public/js/game/engine.js');
+  const docs = new Map(); let t = Date.UTC(2026, 11, 20, 12);
+  const store = { get: p => docs.get(p) ?? null, put: (p, d) => (d == null ? docs.delete(p) : docs.set(p, structuredClone(d))), entries: () => [...docs] };
+  const ANS = ['crane', 'ghost', 'plumb', 'brick', 'slate'];
+  const e = createEngine({ store, words: { VALID: new Set(ANS), ANS, wordRating: i => 600 + i * 100 }, now: () => t });
+  const A = { uid: 'a', name: 'Anna' }, B = { uid: 'b', name: 'Bob' };
+  e.call(A, 'hello'); e.call(B, 'hello'); e.tick();
+  docs.set('secrets/admins', { uids: ['a'] });
+  docs.set('players/b', { ...docs.get('players/b'), elo: 800, seasonGames: 4 });
+  const before = JSON.stringify([...docs]);
+  assert.throws(() => e.call(B, 'adminSeasonPreview'));
+  const r = e.call(A, 'adminSeasonPreview');
+  assert.equal(JSON.stringify([...docs]), before);
+  assert.equal(r.top5.elo[0].uid, 'b');
+  const b = r.players.find(x => x.uid === 'b');
+  assert.deepEqual([b.elo, b.prevElo, b.recap.elo.rank, b.recap.badges[0].p], [800, 800, 1, 1]);
+});
