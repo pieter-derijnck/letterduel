@@ -325,7 +325,7 @@ export function createEngine({ store, words, now = Date.now }) {
       needAdmin(uid);
       const { pop, list } = reports(), seen = get('secrets/acseen') || {};
       const bans = Object.fromEntries(store.entries().filter(([p]) => p.startsWith('secrets/ban_')).map(([p, b]) => [p.slice(12), b]).filter(([u]) => activeBan(u)));
-      const pending = store.entries().filter(([p]) => p.startsWith('history/')).reduce((s, [p, h]) => { const a = get('secrets/ana_' + p.slice(8))?.g || {}; return s + (h.games || []).filter(x => x.me?.g?.length && !a[x.k + ':' + x.id]).length; }, 0);
+      const pending = store.entries().filter(([p]) => p.startsWith('history/')).reduce((s, [p, h]) => { const d = get('secrets/ana_' + p.slice(8)), a = d?.v === ANA_V ? d.g : {}; return s + (h.games || []).filter(x => x.me?.g?.length && !a[x.k + ':' + x.id]).length; }, 0);
       return { pop: { mu: Math.round(pop.mu * 100), sd: Math.round(pop.sd * 100), n: pop.n }, pending, threshold: SUS_CONF,
         list: list.map(r => ({ ...r, name: get('players/' + r.uid)?.name || '?', seen: seen[r.uid] || null, ban: bans[r.uid] || null, admin: isAdmin(r.uid) })).sort((a, b) => b.conf - a.conf),
         bans: Object.entries(bans).map(([u, b]) => ({ uid: u, name: get('players/' + u)?.name || '?', ...b })) };
@@ -439,7 +439,8 @@ export function createEngine({ store, words, now = Date.now }) {
   /* ---------- anti-cheat ---------- */
   // secrets/admins = { uids }  ·  secrets/ban_{uid} = { until|null, reason, by, at }
   // secrets/ana_{uid} = { g: { 'k:id': { t, k, id, w, n, solved, a, j, d } } }  ·  secrets/acseen = { uid: { conf, at } }
-  let analyzer = null;
+  let analyzer = null, summaryLogged = false;
+  const ANA_V = 2; // hoger zetten = alles opnieuw analyseren
   const isAdmin = uid => !!get('secrets/admins')?.uids?.includes(uid);
   const needAdmin = uid => { if (!isAdmin(uid)) fail('forbidden', 'geen toegang'); };
   function activeBan(uid) {
@@ -452,20 +453,26 @@ export function createEngine({ store, words, now = Date.now }) {
   function anaStep() {
     for (const [path, h] of store.entries()) {
       if (!path.startsWith('history/') || path.split('/').length !== 2) continue;
-      const uid = path.split('/')[1], key = 'secrets/ana_' + uid, ana = get(key) || { g: {} };
+      const uid = path.split('/')[1], key = 'secrets/ana_' + uid, old = get(key), ana = old?.v === ANA_V ? old : { v: ANA_V, g: {} };
       const g = (h.games || []).find(x => !ana.g[x.k + ':' + x.id] && x.me?.g?.length);
       if (!g) continue;
       analyzer ??= createAnalyzer(words);
-      const res = { t: g.t, k: g.k, id: g.id, w: g.w, n: g.me.p.length, solved: !!g.me.s, a: analyzer.analyze(g.me), ...(g.me.j ? { j: g.me.j } : {}), ...(g.d != null ? { d: g.d } : {}), ...(g.on ? { on: g.on } : {}) };
+      const res = { t: g.t, k: g.k, id: g.id, w: g.w, n: g.me.p.length, solved: !!g.me.s, a: analyzer.analyze(g.me), ...(g.me.j ? { j: g.me.j } : {}), ...(g.d != null ? { d: g.d } : {}), ...(g.on ? { on: g.on } : {}), b: { g: g.me.g, p: g.me.p, ts: g.me.ts || [], aw: g.me.aw || [] } };
       const all = { ...ana.g, [g.k + ':' + g.id]: res };
       const keep = Object.entries(all).sort((a, b) => b[1].t - a[1].t).slice(0, 120);
-      put(key, { g: Object.fromEntries(keep) });
+      put(key, { v: ANA_V, g: Object.fromEntries(keep) });
       return true;
+    }
+    // alles geanalyseerd: één keer per serverstart een samenvatting in het log
+    if (!summaryLogged) {
+      summaryLogged = true;
+      for (const r of reports().list.sort((a, b) => b.conf - a.conf).slice(0, 10))
+        console.log(`anti-cheat: ${get('players/' + r.uid)?.name} ${r.conf}% (${r.n} gokken, eff ${r.eff}%) ${r.reasons.map(x => x.id + '=' + JSON.stringify({ ...x, id: undefined })).join(' ')}`);
     }
     return false;
   }
   function reports() {
-    const anas = store.entries().filter(([p]) => p.startsWith('secrets/ana_')).map(([p, d]) => [p.slice(12), Object.values(d.g || {}).sort((a, b) => b.t - a.t)]);
+    const anas = store.entries().filter(([p, d]) => p.startsWith('secrets/ana_') && d?.v === ANA_V).map(([p, d]) => [p.slice(12), Object.values(d.g || {}).sort((a, b) => b.t - a.t)]);
     const pop = population(anas.map(([, gs]) => gs.flatMap(g => g.a || [])));
     return { pop, list: anas.map(([uid, gs]) => ({ uid, ...playerReport(gs, pop) })) };
   }

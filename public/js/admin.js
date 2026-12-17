@@ -6,7 +6,7 @@
 import { $, esc } from './ui/dom.js';
 import { t, lang, dec1, errText } from './i18n.js';
 
-let db = null, data = null, open = new Set(), busy = false;
+let db = null, data = null, open = new Set(), openG = new Set(), busy = false, replay = null;
 const when = ts => new Date(ts).toLocaleString(lang === 'nl' ? 'nl-BE' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const confCls = c => c >= 70 ? 'hi' : c >= 35 ? 'mid' : 'lo';
 
@@ -26,9 +26,22 @@ function guessCell(x) {
   const c = x.eff >= 0.97 ? 'hot' : x.eff >= 0.9 ? 'warm' : '';
   return `<span class="gq ${c}" title="${esc(t('adm.guessTip', { i: x.i + 1, N: x.N, e: Math.round(x.eff * 100), p: Math.round(x.pct * 100) }))}">#${x.i + 1} ${Math.round(x.eff * 100)}%${x.dt != null ? ` · ${dec1(x.dt / 1000)}s` : ''}${x.aw >= 1500 ? ' · 👁' : ''}</span>`;
 }
+/** Het bord van een verdacht potje: elke gok met kleuren, efficiëntie, denktijd en of het venster weg was. */
+function boardHtml(g, upto = Infinity) {
+  const b = g.b; if (!b?.g?.length) return `<p class="lbl">${t('adm.noBoard')}</p>`;
+  const byI = Object.fromEntries((g.a || []).map(x => [x.i, x]));
+  const rows = b.g.map((w, i) => {
+    const show = (b.ts[i] ?? 0) <= upto, x = byI[i];
+    const tiles = [...w].map((c, j) => `<span class="${show ? 'c' + b.p[i][j] : ''}">${show ? esc(c.toUpperCase()) : ''}</span>`).join('');
+    const info = !show ? '' : i === 0 ? `<span class="lbl">${t('adm.opener')}</span>` : x ? `<span class="gq ${x.eff >= 0.97 ? 'hot' : x.eff >= 0.9 ? 'warm' : ''}">${Math.round(x.eff * 100)}%</span> <span class="lbl">${t('adm.left', { N: x.N })}</span>` : `<span class="lbl">${t('adm.few')}</span>`;
+    const tm = show && b.ts[i] != null ? `${dec1(b.ts[i] / 1000)} s${i ? ` (+${dec1((b.ts[i] - (b.ts[i - 1] ?? 0)) / 1000)})` : ''}` : '';
+    return `<div class="abrow"><div class="hb">${tiles}</div><span class="lbl tm">${tm}</span>${show && b.aw?.[i] >= 1500 ? `<span class="gq hot">👁 ${dec1(b.aw[i] / 1000)} s ${t('adm.away')}</span>` : ''}${info}</div>`;
+  }).join('');
+  return `<div class="aboard" data-board="${esc(g.k + ':' + g.id)}">${rows}<button class="ghost" data-replay="${esc(g.k + ':' + g.id)}">▶ ${t('h.replay')}</button></div>`;
+}
 function playerCard(r) {
   const st = r.ban ? (r.ban.until ? t('adm.timeoutUntil', { d: when(r.ban.until) }) : t('adm.banned')) : '';
-  const games = r.games.map(g => `<tr><td>${esc(when(g.t))}</td><td>${g.k === 's' ? 'solo' : g.k === 'r' ? 'ranked' : t('hist.private')}${g.on ? ' vs ' + esc(g.on) : ''}</td><td><b>${esc((g.w || '?').toUpperCase())}</b> ${g.solved ? g.n + '/6' : 'X'}</td><td>${g.eff}%</td><td>${g.a.map(guessCell).join(' ')}${g.j ? ` <span class="gq hot">⚡${g.j}</span>` : ''}</td></tr>`).join('');
+  const games = r.games.map((g, gi) => `<tr class="arow-g" data-g="${esc(r.uid)}|${gi}" tabindex="0" title="${esc(t('adm.open'))}"><td>${esc(when(g.t))}</td><td>${g.k === 's' ? 'solo' : g.k === 'r' ? 'ranked' : t('hist.private')}${g.on ? ' vs ' + esc(g.on) : ''}</td><td><b>${esc((g.w || '?').toUpperCase())}</b> ${g.solved ? g.n + '/6' : 'X'}</td><td>${g.eff}%</td><td>${g.a.map(guessCell).join(' ')}${g.j ? ` <span class="gq hot">⚡${g.j}</span>` : ''}</td></tr>${openG.has(r.uid + '|' + gi) ? `<tr class="adetail"><td colspan="5">${boardHtml(g)}</td></tr>` : ''}`).join('');
   return `<div class="acard ${confCls(r.conf)}${r.seen ? ' seen' : ''}" data-uid="${esc(r.uid)}">
     <div class="ahead"><a class="nm" href="#speler/${encodeURIComponent(r.uid)}">${esc(r.name)}</a>${r.admin ? ' <span class="lbl">admin</span>' : ''}
       <div class="conf"><div class="bar"><i style="width:${r.conf}%"></i></div><b>${r.conf}%</b> <span class="lbl">${t('adm.conf')}</span></div></div>
@@ -47,10 +60,33 @@ function playerCard(r) {
 }
 function render() {
   if (!data) return;
+  stopReplay();
   const sus = data.list.filter(r => r.conf >= data.threshold && !r.seen), rest = data.list.filter(r => !sus.includes(r));
   $('adminBody').innerHTML = `<p class="sub">${t('adm.intro', { mu: data.pop.mu, sd: data.pop.sd, n: data.pop.n, p: data.pending })}</p>
     <h2>${t('adm.sus')} (${sus.length})</h2>${sus.length ? sus.map(playerCard).join('') : `<p class="empty">${t('adm.none')}</p>`}
     <h2>${t('adm.all')}</h2>${rest.map(playerCard).join('') || `<p class="empty">–</p>`}`;
+}
+// potje aanklikken: bord tonen of verbergen; afspelen volgt de echte tijden
+document.addEventListener('click', e => {
+  const rb = e.target.closest('[data-replay]');
+  if (rb) return startReplay(rb);
+  const row = e.target.closest('.arow-g'); if (!row) return;
+  const k = row.dataset.g; openG.has(k) ? openG.delete(k) : openG.add(k); stopReplay(); render();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList?.contains('arow-g')) e.target.click(); });
+function findGame(key) { for (const r of data?.list || []) for (const g of r.games) if (g.k + ':' + g.id === key) return g; }
+function stopReplay() { clearInterval(replay); replay = null; }
+function startReplay(btn) {
+  stopReplay();
+  const key = btn.dataset.replay, g = findGame(key); if (!g) return;
+  const end = Math.max(...g.b.ts, 1000) + 800, t0 = performance.now();
+  replay = setInterval(() => {
+    const el = document.querySelector(`[data-board="${CSS.escape(key)}"]`);
+    if (!el) return stopReplay();
+    const now = (performance.now() - t0) * 2; // dubbele snelheid
+    el.outerHTML = boardHtml(g, now);
+    if (now > end) stopReplay();
+  }, 100);
 }
 document.addEventListener('toggle', e => { const u = e.target.dataset?.open; if (u) e.target.open ? open.add(u) : open.delete(u); }, true);
 document.addEventListener('click', async e => {
