@@ -3,3 +3,4 @@ server/data/*.json
 server/data/*.tmp
 .DS_Store
 Thumbs.db
+server.log
