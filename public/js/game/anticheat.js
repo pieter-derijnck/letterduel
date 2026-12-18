@@ -46,7 +46,9 @@ export function createAnalyzer({ VALID, ANS }) {
     let cands = ansC;
     for (let i = 0; i < g.length; i++) {
       const gc = code(g[i]);
-      if (i > 0 && cands.length >= 3) {
+      // elke gok na de opening; posities met minder dan 3 opties tellen niet mee voor de anti-cheat
+      // (zie playerReport), maar worden wel getoond in de geschiedenis
+      if (i > 0 && cands.length >= 1) {
         const N = cands.length;
         // te veel kandidaten: vaste steekproef (de verhoudingen blijven gelijk)
         const cs = N > MAX_CAND ? cands.filter((_, k) => k % Math.ceil(N / MAX_CAND) === 0) : cands, n = cs.length;
@@ -103,7 +105,8 @@ export function routines(boards) {
 }
 export const isRoutine = (set, guesses, i) => set.has(guesses.slice(0, i + 1).join(','));
 
-export function playerReport(games0, pop) {
+export function playerReport(games00, pop) {
+  const games0 = games00.map(g => g.a?.some(x => x.N < 3) ? { ...g, a: g.a.filter(x => x.N >= 3) } : g);
   // vaste openingscombinaties eruit halen (ze blijven zichtbaar op het bord, gemarkeerd als r)
   const R = routines(games0.map(g => g.b || {}));
   const games = games0.map(g => g.a?.length && R.size ? { ...g, a: g.a.filter(x => !isRoutine(R, g.b?.g || [], x.i)), ra: g.a.filter(x => isRoutine(R, g.b?.g || [], x.i)).map(x => ({ ...x, r: 1 })) } : g);

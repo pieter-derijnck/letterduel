@@ -504,24 +504,24 @@ export function createEngine({ store, words, now = Date.now }) {
   /** Eén nog niet geanalyseerd potje per tik (zo blijft de server vlot).
    *  De anti-cheat-analyse gaat naar secrets/ana_{uid}; de nauwkeurigheid per gok (ook die van de
    *  tegenstander) komt bij het potje in de geschiedenis te staan: ac / opac = [[gok, kandidaten, eff%]]. */
+  const AC_V = 2; // versie van ac/opac: hoger zetten = alles opnieuw berekenen
   const acOf = a => a.map(x => [x.i, x.N, Math.round(x.eff * 100)]);
   function anaStep() {
     for (const [path, h] of store.entries()) {
       if (!path.startsWith('history/') || path.split('/').length !== 2) continue;
-      const idx = (h.games || []).findIndex(x => x.me?.g?.length && !x.ac);
+      const idx = (h.games || []).findIndex(x => x.me?.g?.length && x.acv !== AC_V);
       if (idx < 0) continue;
       const uid = path.split('/')[1], key = 'secrets/ana_' + uid, old = get(key), ana = old?.v === ANA_V ? old : { v: ANA_V, g: {} };
       const g = h.games[idx];
       analyzer ??= createAnalyzer(words);
-      let res = ana.g[g.k + ':' + g.id];
-      if (!res) {
-        res = { t: g.t, k: g.k, id: g.id, w: g.w, n: g.me.p.length, solved: !!g.me.s, a: analyzer.analyze(g.me), ...(g.me.j ? { j: g.me.j } : {}), ...(g.d != null ? { d: g.d } : {}), ...(g.on ? { on: g.on } : {}), b: { g: g.me.g, p: g.me.p, ts: g.me.ts || [], aw: g.me.aw || [] } };
+      const res = { t: g.t, k: g.k, id: g.id, w: g.w, n: g.me.p.length, solved: !!g.me.s, a: analyzer.analyze(g.me), ...(g.me.j ? { j: g.me.j } : {}), ...(g.d != null ? { d: g.d } : {}), ...(g.on ? { on: g.on } : {}), b: { g: g.me.g, p: g.me.p, ts: g.me.ts || [], aw: g.me.aw || [] } };
+      if (!ana.g[g.k + ':' + g.id]) {
         const all = { ...ana.g, [g.k + ':' + g.id]: res };
         const keep = Object.entries(all).sort((a, b) => b[1].t - a[1].t).slice(0, 120);
         put(key, { v: ANA_V, g: Object.fromEntries(keep) });
       }
       const games = [...h.games];
-      games[idx] = { ...g, ac: acOf(res.a), ...(g.op?.g?.length ? { opac: acOf(analyzer.analyze(g.op)) } : {}) };
+      games[idx] = { ...g, acv: AC_V, ac: acOf(res.a), ...(g.op?.g?.length ? { opac: acOf(analyzer.analyze(g.op)) } : {}) };
       put(path, { ...h, games });
       return true;
     }
