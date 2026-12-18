@@ -27,6 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { createStore } from './store.js';
 import { runMigrations } from './migrations.js';
 import { runQuery, isDocPath, isCollectionPath, newId } from '../public/js/api/query.js';
@@ -67,7 +68,14 @@ function activate() {
     try { const n = await store.reload(); if (n) console.log(`overname: ${n} gewijzigde sleutels ingelezen`); }
     catch (e) { console.error('overname: opnieuw inlezen mislukt:', e.message); }
     try { runMigrations({ get: engineStore.get, put: engineStore.put, entries: store.entries }); } catch (e) { console.error('migratie mislukt:', e); }
-    setInterval(() => { try { engine.tick(); } catch (e) { console.error(e); } flushChanges(); }, 1000);
+    setInterval(() => {
+      const t0 = performance.now();
+      try { engine.tick(); } catch (e) { console.error(e); }
+      flushChanges();
+      const dt = performance.now() - t0;
+      diag.tickMax = Math.max(diag.tickMax, dt);
+      if (dt > 2000) console.warn(`traag: tick duurde ${Math.round(dt)} ms`);
+    }, 1000);
     for (const ms of [3000, 15000, 60000]) setTimeout(() => store.reload().then(n => n && console.log(`overname: nog ${n} sleutels bijgewerkt`)).catch(() => {}), ms);
   })();
 }
@@ -302,5 +310,40 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => console.log(`Letterduel draait op http://localhost:${PORT}  (data: ${store.describe})`));
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => {
-  try { await store.flush(); } finally { process.exit(0); }
+  console.log(`${sig}: data wegschrijven en stoppen`);
+  // nooit blijven hangen bij het afsluiten: hooguit 10 s wachten op de laatste schrijfactie
+  try { await Promise.race([store.flush(), new Promise(r => setTimeout(r, 10000))]); } finally { process.exit(0); }
 });
+
+/* ---------- gezondheid: diagnose in het log + waakhond ---------- */
+// Elke 10 minuten een statusregel (geheugen, vertraging van de event loop, traagste tick).
+// Een aparte thread houdt de event loop in de gaten: hangt die langer dan 45 s (de site
+// geeft dan 502), dan schrijft hij dat in het log en stopt hij het proces, zodat Render
+// het meteen opnieuw start in plaats van het vast te laten zitten.
+const diag = { tickMax: 0, lagMax: 0 };
+const beat = new Int32Array(new SharedArrayBuffer(4));
+let last = performance.now();
+setInterval(() => {
+  const now = performance.now();
+  diag.lagMax = Math.max(diag.lagMax, now - last - 1000); last = now;
+  Atomics.store(beat, 0, Math.floor(Date.now() / 1000) & 0x7fffffff);
+}, 1000).unref();
+setInterval(() => {
+  const m = process.memoryUsage(), mb = x => Math.round(x / 1048576);
+  console.log(`status: geheugen ${mb(m.rss)} MB (heap ${mb(m.heapUsed)}/${mb(m.heapTotal)} MB), ${store.entries().length} docs, ${streams.size} live verbindingen, max vertraging ${Math.round(diag.lagMax)} ms, traagste tick ${Math.round(diag.tickMax)} ms`);
+  diag.lagMax = diag.tickMax = 0;
+}, 600000).unref();
+const dog = new Worker(`
+  const { workerData } = require('node:worker_threads');
+  const fs = require('node:fs');
+  const beat = new Int32Array(workerData);
+  setInterval(() => {
+    const age = Math.floor(Date.now() / 1000) - Atomics.load(beat, 0);
+    if (Atomics.load(beat, 0) && age > 45) {
+      // rechtstreeks naar stderr: console van een worker loopt via de (vastgelopen) hoofdthread
+      fs.writeSync(2, 'waakhond: de server reageert al ' + age + ' s niet (event loop vast), proces wordt herstart\\n');
+      process.kill(process.pid, 'SIGKILL');
+    }
+  }, 5000);
+`, { eval: true, workerData: beat.buffer });
+dog.unref();

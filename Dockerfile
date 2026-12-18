@@ -7,4 +7,5 @@ COPY server ./server
 ENV NODE_ENV=production PORT=3000
 EXPOSE 3000
 VOLUME ["/app/server/data"]
-CMD ["node", "server/server.js"]
+# gratis Render-server heeft 512 MB: V8 houdt de heap klein (anders groeit hij tot de container gaat swappen)
+CMD ["node", "--max-old-space-size=320", "server/server.js"]
