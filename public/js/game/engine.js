@@ -331,13 +331,25 @@ export function createEngine({ store, words, now = Date.now }) {
       const stats = uid => {
         const p = get('players/' + uid);
         if (!p) fail('no_player', 'speler bestaat niet');
-        const ana = get('secrets/ana_' + uid), effs = ana?.v === ANA_V ? Object.values(ana.g || {}).flatMap(g => (g.a || []).map(x => x.eff)) : [];
+        const ana = get('secrets/ana_' + uid), anaG = ana?.v === ANA_V ? Object.values(ana.g || {}) : [];
+        const effOf = f => anaG.filter(f).flatMap(g => (g.a || []).filter(x => x.N >= 3).map(x => x.eff));
+        const effs = effOf(() => true), effD = effOf(g => g.k !== 's'), effS = effOf(g => g.k === 's');
         const per = (x, n) => n ? Math.round(1000 * x / n) / 10 : null;
+        const accOf = l => l.length >= 10 ? per(l.reduce((s, x) => s + Math.max(0, Math.min(1, x)), 0), l.length) : null;
+        const avg = (l, d = 0) => l.length ? Math.round(10 ** d * l.reduce((s, x) => s + x, 0) / l.length) / 10 ** d : null;
+        // solo's en woord van de dag uit alle bewaarde documenten
+        const solos = store.entries().filter(([q, d]) => q.startsWith('solos/') && q.split('/').length === 2 && d?.uid === uid && d.status === 'done').map(([, d]) => d);
+        const sOk = solos.filter(d => d.solved);
+        const days = store.entries().filter(([q, d]) => q.startsWith('daily/') && d?.results?.[uid]).map(([, d]) => d.results[uid]);
+        const dOk = days.filter(r => r.solved);
         return { uid, name: p.name, banned: !!p.banned, elo: p.elo, eloPeak: p.eloPeak ?? p.elo, solo: p.solo, soloBest: p.soloBest ?? p.solo,
           games: p.games || 0, w: p.w || 0, l: p.l || 0, d: p.d || 0, winPct: per(p.w || 0, p.games),
           avgPts: p.games ? Math.round((p.ptsSum || 0) / p.games) : null, solvePct: per(p.solvedN || 0, p.games), avgGuesses: p.solvedN ? Math.round(100 * (p.guessSum || 0) / p.solvedN) / 100 : null,
           bestMs: p.bestMs ?? null, bestStreak: p.bestStreak || 0, soloGames: p.soloGames || 0, soloPct: per(p.soloWins || 0, p.soloGames), soloBestMs: p.soloBestMs ?? null, soloBestStreak: p.soloBestStreak || 0,
-          ach: Object.values(p.al || {}).reduce((s, x) => s + (x || 0), 0), acc: effs.length >= 10 ? per(effs.reduce((s, x) => s + Math.max(0, Math.min(1, x)), 0), effs.length) : null, accN: effs.length };
+          ach: Object.values(p.al || {}).reduce((s, x) => s + (x || 0), 0), acc: accOf(effs), accN: effs.length, accD: accOf(effD), accS: accOf(effS),
+          soloWins: p.soloWins || 0, soloStreak: p.soloStreak || 0, soloAvgGuesses: avg(sOk.map(d => (d.rows || []).length), 2), soloAvgMs: avg(sOk.map(d => d.ms || 0)),
+          soloAvgWord: avg(solos.map(d => d.rating).filter(x => x != null)), soloHardest: sOk.length ? Math.max(...sOk.map(d => d.rating || 0)) : null,
+          dailyN: days.length, dailyPct: per(dOk.length, days.length), dailyAvgGuesses: avg(dOk.map(r => r.n), 2), dailyTop: p.ac?.dailyTop || 0 };
       };
       const A = stats(a), B = stats(b);
       const list = [];

@@ -49,25 +49,46 @@ const pct = x => x == null ? '–' : dec1(x) + '%';
 const num = x => x == null ? '–' : esc(x);
 const secs = ms => ms == null ? '–' : dec1(ms / 1000) + ' s';
 
-// [label-sleutel, waarde, weergave, beter = 'hi' | 'lo' | null]
-const ROWS = [
-  ['cmp.elo', s => s.elo, num, 'hi'],
-  ['cmp.peak', s => s.eloPeak, num, 'hi'],
-  ['cmp.duels', s => s.games, num, null],
-  ['cmp.wld', s => s.games ? `${s.w}${t('h.res.w')} ${s.l}${t('h.res.l')} ${s.d}${t('h.res.d')}` : null, x => x == null ? '–' : esc(x), null],
-  ['cmp.winPct', s => s.winPct, pct, 'hi'],
-  ['cmp.acc', s => s.acc, pct, 'hi'],
-  ['cmp.avgPts', s => s.avgPts, num, 'hi'],
-  ['cmp.solvePct', s => s.solvePct, pct, 'hi'],
-  ['cmp.avgGuesses', s => s.avgGuesses, x => x == null ? '–' : dec1(x), 'lo'],
-  ['cmp.bestMs', s => s.bestMs, secs, 'lo'],
-  ['cmp.bestStreak', s => s.bestStreak, num, 'hi'],
-  ['cmp.solo', s => s.solo, num, 'hi'],
-  ['cmp.soloPeak', s => s.soloBest, num, 'hi'],
-  ['cmp.soloGames', s => s.soloGames, num, null],
-  ['cmp.soloPct', s => s.soloPct, pct, 'hi'],
-  ['cmp.soloBestMs', s => s.soloBestMs, secs, 'lo'],
-  ['cmp.ach', s => s.ach, num, 'hi'],
+const g2 = x => x == null ? '–' : dec1(x);
+// secties met rijen: [label-sleutel, waarde, weergave, beter = 'hi' | 'lo' | null]
+const SECTIONS = [
+  ['duel', '⚔️', [
+    ['cmp.elo', s => s.elo, num, 'hi'],
+    ['cmp.peak', s => s.eloPeak, num, 'hi'],
+    ['cmp.duels', s => s.games, num, null],
+    ['cmp.wld', s => s.games ? `${s.w}${t('h.res.w')} ${s.l}${t('h.res.l')} ${s.d}${t('h.res.d')}` : null, x => x == null ? '–' : esc(x), null],
+    ['cmp.winPct', s => s.winPct, pct, 'hi'],
+    ['cmp.acc', s => s.accD, pct, 'hi'],
+    ['cmp.avgPts', s => s.avgPts, num, 'hi'],
+    ['cmp.solvedPct', s => s.solvePct, pct, 'hi'],
+    ['cmp.avgGuesses', s => s.avgGuesses, g2, 'lo'],
+    ['cmp.fastest', s => s.bestMs, secs, 'lo'],
+    ['cmp.bestStreak', s => s.bestStreak, num, 'hi'],
+  ]],
+  ['solo', '🎯', [
+    ['cmp.elo', s => s.solo, num, 'hi'],
+    ['cmp.peak', s => s.soloBest, num, 'hi'],
+    ['cmp.soloGames', s => s.soloGames, num, null],
+    ['cmp.solved', s => s.soloGames ? `${s.soloWins} / ${s.soloGames}` : null, x => x == null ? '–' : esc(x), null],
+    ['cmp.solvedPct', s => s.soloPct, pct, 'hi'],
+    ['cmp.acc', s => s.accS, pct, 'hi'],
+    ['cmp.avgGuesses', s => s.soloAvgGuesses, g2, 'lo'],
+    ['cmp.avgMs', s => s.soloAvgMs, secs, 'lo'],
+    ['cmp.fastest', s => s.soloBestMs, secs, 'lo'],
+    ['cmp.avgWord', s => s.soloAvgWord, num, 'hi'],
+    ['cmp.hardest', s => s.soloHardest, num, 'hi'],
+    ['cmp.bestStreak', s => s.soloBestStreak, num, 'hi'],
+  ]],
+  ['daily', '📅', [
+    ['cmp.dailyN', s => s.dailyN, num, 'hi'],
+    ['cmp.solvedPct', s => s.dailyPct, pct, 'hi'],
+    ['cmp.avgGuesses', s => s.dailyAvgGuesses, g2, 'lo'],
+    ['cmp.dailyTop', s => s.dailyTop, num, 'hi'],
+  ]],
+  ['all', '🏅', [
+    ['cmp.accAll', s => s.acc, pct, 'hi'],
+    ['cmp.ach', s => s.ach, num, 'hi'],
+  ]],
 ];
 
 /** Spelerslijst binnen: namen in de kiezers bijwerken (zonder te storen tijdens het typen). */
@@ -97,8 +118,13 @@ function render() {
   const cls = (x, y, better) => x == null || y == null || x === y || !better ? '' : (better === 'hi' ? x > y : x < y) ? ' best' : '';
   h += `<div class="cmpHead"><div>${head(a)}</div><div class="h2h"><div class="h2hScore"><b class="${h2h.a > h2h.b ? 'best' : ''}">${h2h.a}</b> – <b class="${h2h.b > h2h.a ? 'best' : ''}">${h2h.b}</b></div>
     <div class="lbl">${h2h.n ? t('cmp.h2h', { n: h2h.n, d: h2h.d }) : t('cmp.noH2h')}</div>${h2h.elo ? `<div class="lbl">${t('cmp.h2hElo', { name: esc(a.name), d: (h2h.elo > 0 ? '+' : '') + h2h.elo })}</div>` : ''}</div><div class="r">${head(b)}</div></div>`;
-  h += `<table class="cmpTable"><tbody>${ROWS.map(([k, f, show, better]) => { const x = f(a), y = f(b);
-    return `<tr><td class="${cls(x, y, better).trim()}">${show(x)}</td><th${k === 'cmp.acc' ? ` title="${esc(t('cmp.accTip'))}"` : ''}>${t(k)}${k === 'cmp.acc' ? ' ⓘ' : ''}</th><td class="${cls(y, x, better).trim()}">${show(y)}</td></tr>`; }).join('')}</tbody></table>`;
+  const row = ([k, f, show, better]) => { const x = f(a), y = f(b);
+    const tip = k.startsWith('cmp.acc') ? ` title="${esc(t('cmp.accTip'))}"` : '';
+    return `<tr><td class="${cls(x, y, better).trim()}">${show(x)}</td><th${tip}>${t(k)}${tip ? ' ⓘ' : ''}</th><td class="${cls(y, x, better).trim()}">${show(y)}</td></tr>`; };
+  const score = rows => rows.reduce((s, [, f, , better]) => { const x = f(a), y = f(b); if (x == null || y == null || x === y || !better) return s; return (better === 'hi' ? x > y : x < y) ? [s[0] + 1, s[1]] : [s[0], s[1] + 1]; }, [0, 0]);
+  h += `<div class="cmpSecs">${SECTIONS.map(([id, icon, rows]) => { const [sa, sb] = score(rows);
+    return `<section class="cmpSec sec-${id}"><header><span class="cmpWins${sa > sb ? ' best' : ''}" title="${esc(t('cmp.winsTip', { n: a.name }))}">${sa}</span><h2>${icon} ${t('cmp.sec.' + id)}</h2><span class="cmpWins${sb > sa ? ' best' : ''}" title="${esc(t('cmp.winsTip', { n: b.name }))}">${sb}</span></header>
+      <table class="cmpTable"><tbody>${rows.map(row).join('')}</tbody></table></section>`; }).join('')}</div>`;
   if (h2h.games.length) {
     h += `<h2 class="cmpSub">${t('cmp.recent')}</h2><table class="cmpGames"><tbody>${h2h.games.map(g => {
       const res = g.r[0] > g.r[1] ? 'w' : g.r[0] < g.r[1] ? 'l' : 'd';
