@@ -165,7 +165,7 @@ function boardHtml(b, label, sub, upto = Infinity, ac = null, R = null) {
       const x = byI[i];
       acc = i === 0 ? `<span class="hb-a lbl">${t('h.opener')}</span>`
         : R && isRoutine(R, b.g, i) ? `<span class="hb-a lbl" title="${esc(t('adm.routineTip'))}">${t('adm.routine')}</span>`
-        : x ? `<span class="hb-a" title="${esc(t('h.accTip', { N: x.N, e: x.e }) + ' ' + t('h.optsTip') + (p === '22222' ? ' ' + t('h.accHit') : ''))}">${p === '22222' ? '🎯 ' : ''}<b class="gq ${x.e >= 97 ? 'top' : x.e >= 85 ? 'good' : x.e >= 60 ? 'ok' : 'weak'}">${x.e}%</b> <span class="lbl">${esc(x.N === 1 ? t('h.opt1') : t('h.opts', { n: x.N }))}${x.c && x.N > 1 ? ': ' + esc(x.c.join(', ')) : ''}</span></span>` : '';
+        : x ? `<span class="hb-a" title="${esc(t('h.accTip', { N: x.N, e: x.e }) + ' ' + t('h.optsTip') + (p === '22222' ? ' ' + t('h.accHit') : ''))}">${p === '22222' ? '🎯 ' : ''}<b class="gq ${x.e >= 97 ? 'top' : x.e >= 85 ? 'good' : x.e >= 60 ? 'ok' : 'weak'}">${x.e}%</b> <span class="lbl">${esc(x.N === 1 ? t('h.opt1') : t('h.opts', { n: x.N }))}${x.c ? ': ' + esc(x.c.join(', ')) : ''}</span></span>` : '';
     }
     return `<div class="hb-row"><div class="hb">${Array.from({ length: 5 }, (_, j) => `<span class="${p ? 'c' + p[j] : ''}">${esc(g[j] || '')}</span>`).join('')}</div><div class="hb-side"><span class="hb-t">${show && b.ts[i] != null ? sec(b.ts[i]) : ''}</span>${acc}</div></div>`;
   }).join('');

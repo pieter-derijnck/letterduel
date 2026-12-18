@@ -57,7 +57,9 @@ export function createAnalyzer({ VALID, ANS }) {
         for (const s of sample) { const x = expected(s, cs); if (x < best) best = x; if (x > e + 1e-9) worse++; else if (Math.abs(x - e) <= 1e-9) same++; }
         for (const c of cs.length <= 60 ? cs : []) { const x = expected(c, cs); if (x < best) best = x; }
         best = Math.min(best, e);
-        const eff = n - best > 1e-9 ? Math.max(0, (n - e) / (n - best)) : 1;
+        // bij 1 of 2 opties: wie een mogelijk antwoord gokt, speelt perfect; een ander woord is (bijna) verspild
+        const isCand = N <= 2 && cands.some(a => a.every((x, k) => x === gc[k]));
+        const eff = N <= 2 ? (isCand ? 1 : N === 2 && e < 2 - 1e-9 ? 0.5 : 0) : n - best > 1e-9 ? Math.max(0, (n - e) / (n - best)) : 1;
         out.push({ i, N, eff: Math.round(eff * 1000) / 1000, ...(N <= 6 ? { c: cands.map(a => String.fromCharCode(...a.map(x => x + 97))) } : {}), pct: Math.round(1000 * (worse + same / 2) / sample.length) / 1000,
           dt: b.ts?.[i] != null && b.ts?.[i - 1] != null ? b.ts[i] - b.ts[i - 1] : null, aw: b.aw?.[i] ?? null });
       }
