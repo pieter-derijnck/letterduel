@@ -85,7 +85,28 @@ export function population(lists) {
  * games: [{ t, k, id, w, n, solved, a: [analyse per gok], j: snelle invoer, d: ELO-verschil }], nieuwste eerst.
  * Geeft { conf (0-100), score, n, reasons: [{ id, ...waarden }], games: [verdachtste potjes] }.
  */
-export function playerReport(games, pop) {
+/** Vaste openingen: dezelfde reeks eerste gokken (bv. abeng → scout) in ROUTINE_MIN potjes of meer, en
+ *  dat ondanks verschillende kleuren op de gokken ervoor. Zo'n gok komt uit het hoofd, niet uit een solver
+ *  (een solver kiest bij andere kleuren een ander woord), dus telt niet mee.
+ *  boards: [{ g: woorden, p: patronen }]. Geeft een Set van 'woord1,woord2,…'. */
+export const ROUTINE_MIN = 3;
+export function routines(boards) {
+  const n = new Map();
+  for (const b of boards) {
+    const g = b?.g || [], p = b?.p || [];
+    for (let i = 1; i < Math.min(3, g.length); i++) {
+      const k = g.slice(0, i + 1).join(','), e = n.get(k) || { c: 0, pats: new Set() };
+      e.c++; e.pats.add(p.slice(0, i).join(',')); n.set(k, e);
+    }
+  }
+  return new Set([...n].filter(([, e]) => e.c >= ROUTINE_MIN && e.pats.size >= 2).map(([k]) => k));
+}
+export const isRoutine = (set, guesses, i) => set.has(guesses.slice(0, i + 1).join(','));
+
+export function playerReport(games0, pop) {
+  // vaste openingscombinaties eruit halen (ze blijven zichtbaar op het bord, gemarkeerd als r)
+  const R = routines(games0.map(g => g.b || {}));
+  const games = games0.map(g => g.a?.length && R.size ? { ...g, a: g.a.filter(x => !isRoutine(R, g.b?.g || [], x.i)), ra: g.a.filter(x => isRoutine(R, g.b?.g || [], x.i)).map(x => ({ ...x, r: 1 })) } : g);
   const G = games.flatMap(g => (g.a || []).map(x => ({ ...x, g })));
   const n = G.length, reasons = [];
   // stat: statistische signalen (tellen pas volledig mee bij genoeg gokken)
@@ -148,7 +169,7 @@ export function playerReport(games, pop) {
     const e = g.a.reduce((s, x) => s + x.eff, 0) / g.a.length;
     const s = e + 0.15 * g.a.filter(x => x.eff >= 0.97 && x.dt != null && x.dt < 6000).length + 0.1 * g.a.filter(x => x.aw >= 1500).length + 0.1 * (g.j || 0);
     return { ...g, eff: Math.round(e * 100), s };
-  }).sort((a, b) => b.s - a.s).slice(0, 6);
+  }).sort((a, b) => b.s - a.s).slice(0, 6).map(({ ra, ...g }) => ({ ...g, a: [...g.a, ...(ra || [])].sort((x, y) => x.i - y.i) }));
   return { conf, score: Math.round(score * 100) / 100, n, eff: Math.round(mean * 100), away: away.length, reasons, games: gs };
 }
 

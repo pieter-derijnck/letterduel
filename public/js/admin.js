@@ -25,6 +25,7 @@ function reason(r) {
   return t('adm.r.' + r.id, r) + ` <span class="lbl">(+${r.w})</span>`;
 }
 function guessCell(x) {
+  if (x.r) return `<span class="gq" title="${esc(t('adm.routineTip'))}">#${x.i + 1} ${t('adm.routine')}</span>`;
   const c = x.eff >= 0.97 ? 'hot' : x.eff >= 0.9 ? 'warm' : '';
   return `<span class="gq ${c}" title="${esc(t('adm.guessTip', { i: x.i + 1, N: x.N, e: Math.round(x.eff * 100), p: Math.round(x.pct * 100) }))}">#${x.i + 1} ${Math.round(x.eff * 100)}%${x.dt != null ? ` · ${dec1(x.dt / 1000)}s` : ''}${x.aw >= 1500 ? ' · 👁' : ''}</span>`;
 }
@@ -35,7 +36,7 @@ function boardHtml(g, upto = Infinity) {
   const rows = b.g.map((w, i) => {
     const show = (b.ts[i] ?? 0) <= upto, x = byI[i];
     const tiles = [...w].map((c, j) => `<span class="${show ? 'c' + b.p[i][j] : ''}">${show ? esc(c.toUpperCase()) : ''}</span>`).join('');
-    const info = !show ? '' : i === 0 ? `<span class="lbl">${t('adm.opener')}</span>` : x ? `<span class="gq ${x.eff >= 0.97 ? 'hot' : x.eff >= 0.9 ? 'warm' : ''}">${Math.round(x.eff * 100)}%</span> <span class="lbl">${t('adm.left', { N: x.N })}</span>` : `<span class="lbl">${t('adm.few')}</span>`;
+    const info = !show ? '' : i === 0 ? `<span class="lbl">${t('adm.opener')}</span>` : x?.r ? `<span class="lbl" title="${esc(t('adm.routineTip'))}">${t('adm.routine')} · ${Math.round(x.eff * 100)}%</span>` : x ? `<span class="gq ${x.eff >= 0.97 ? 'hot' : x.eff >= 0.9 ? 'warm' : ''}">${Math.round(x.eff * 100)}%</span> <span class="lbl">${t('adm.left', { N: x.N })}</span>` : `<span class="lbl">${t('adm.few')}</span>`;
     const tm = show && b.ts[i] != null ? `${dec1(b.ts[i] / 1000)} s${i ? ` (+${dec1((b.ts[i] - (b.ts[i - 1] ?? 0)) / 1000)})` : ''}` : '';
     return `<div class="abrow"><div class="hb">${tiles}</div><span class="lbl tm">${tm}</span>${show && b.aw?.[i] >= 1500 ? `<span class="gq hot">👁 ${dec1(b.aw[i] / 1000)} s ${t('adm.away')}</span>` : ''}${info}</div>`;
   }).join('');

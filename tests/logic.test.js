@@ -418,3 +418,19 @@ test('admin: proefrun seizoenseinde verandert niets', async () => {
   const b = r.players.find(x => x.uid === 'b');
   assert.deepEqual([b.elo, b.prevElo, b.recap.elo.rank, b.recap.badges[0].p], [800, 800, 1, 1]);
 });
+
+test('anti-cheat: vaste opening (abeng → scout) telt niet mee', async () => {
+  const { playerReport, routines, population } = await import('../public/js/game/anticheat.js');
+  const mk = (id, g2, eff2) => ({ t: id, k: 's', id: 's' + id, n: 4, solved: true, b: { g: ['abeng', g2, 'x' + id + 'xxx', 'yyyyy'], p: ['0000' + id, '00000', '00000', '22222'] },
+    a: [{ i: 1, N: 300, eff: eff2, dt: 9000 }, { i: 2, N: 20, eff: 0.6, dt: 9000 }, { i: 3, N: 3, eff: 0.7, dt: 9000 }] });
+  const games = [mk(1, 'scout', 0.99), mk(2, 'scout', 0.99), mk(3, 'scout', 0.99), mk(4, 'other', 0.5)];
+  assert.deepEqual([...routines(games.map(g => g.b))], ['abeng,scout']);
+  const r = playerReport(games, population([]));
+  assert.equal(r.n, 9); // 3 × scout eruit
+  const top = r.games.find(g => g.id === 's1');
+  assert.equal(top.a.find(x => x.i === 1).r, 1);
+  assert.equal(top.eff, 65);
+  // zelfde woord, maar telkens na dezelfde kleuren: kan ook een solver zijn, dus geen vaste opening
+  const same = games.map(g => ({ ...g, b: { ...g.b, p: ['00000', ...g.b.p.slice(1)] } }));
+  assert.equal(routines(same.map(g => g.b)).size, 0);
+});

@@ -6,6 +6,7 @@
 import { $, esc } from './ui/dom.js';
 import { t, lang, dec1 } from './i18n.js';
 import { rankOf, seasonGap, SEASON_BOOST, SEASON_MAX_LOSSES, ACH, ACH_LEVELS } from './game/logic.js';
+import { routines, isRoutine } from './game/anticheat.js';
 import { rankBadge, cheaterBadge, rankName, tiersIn, seasonBadges, achTile } from './ranks.js';
 
 const locale = () => (lang === 'nl' ? 'nl-BE' : 'en-GB');
@@ -154,13 +155,27 @@ function drawChart(pts) {
 }
 
 /* ---------- details van één potje: bord(en) + afspelen ---------- */
-function boardHtml(b, label, sub, upto = Infinity) {
+function boardHtml(b, label, sub, upto = Infinity, ac = null, R = null) {
+  const byI = ac ? Object.fromEntries(ac.map(([i, N, e]) => [i, { N, e }])) : null;
   const rows = Array.from({ length: 6 }, (_, i) => {
     const show = i < b.p.length && (b.ts[i] ?? 0) <= upto;
     const g = show ? (b.g[i] || '') : '', p = show ? b.p[i] : '';
-    return `<div class="hb-row"><div class="hb">${Array.from({ length: 5 }, (_, j) => `<span class="${p ? 'c' + p[j] : ''}">${esc(g[j] || '')}</span>`).join('')}</div><span class="hb-t">${show && b.ts[i] != null ? sec(b.ts[i]) : ''}</span></div>`;
+    let acc = '';
+    if (show && byI && b.g?.length) {
+      const x = byI[i];
+      acc = i === 0 ? `<span class="hb-a lbl">${t('h.opener')}</span>`
+        : R && isRoutine(R, b.g, i) ? `<span class="hb-a lbl" title="${esc(t('adm.routineTip'))}">${t('adm.routine')}</span>`
+        : x ? `<span class="hb-a" title="${esc(t('h.accTip', { N: x.N, e: x.e }) + (p === '22222' ? ' ' + t('h.accHit') : ''))}">${p === '22222' ? '🎯 ' : ''}<b class="gq ${x.e >= 97 ? 'top' : x.e >= 85 ? 'good' : x.e >= 60 ? 'ok' : 'weak'}">${x.e}%</b> <span class="lbl">${esc(t('h.opts', { n: x.N }))}</span></span>` : '';
+    }
+    return `<div class="hb-row"><div class="hb">${Array.from({ length: 5 }, (_, j) => `<span class="${p ? 'c' + p[j] : ''}">${esc(g[j] || '')}</span>`).join('')}</div><span class="hb-t">${show && b.ts[i] != null ? sec(b.ts[i]) : ''}</span>${acc}</div>`;
   }).join('');
-  return `<div class="hboard"><div class="lbl">${label}</div><div class="hsub">${sub}</div>${rows}</div>`;
+  return `<div class="hboard"><div class="lbl">${label}</div><div class="hsub">${sub}${accAvg(b, ac, R)}</div>${rows}</div>`;
+}
+/** Gemiddelde nauwkeurigheid van een bord (zonder opening en vaste openingen). */
+function accAvg(b, ac, R) {
+  if (!ac) return b.g?.length > 1 ? ` · <span class="lbl">${t('h.accWait')}</span>` : '';
+  const xs = ac.filter(([i]) => !(R && isRoutine(R, b.g, i)));
+  return xs.length ? ` · ${t('h.acc')} <b>${Math.round(xs.reduce((s, x) => s + x[2], 0) / xs.length)}%</b>` : '';
 }
 const result = b => b.s ? t('h.inN', { n: b.p.length, s: sec(b.ms) }) : b.l ? t('res.quit') : t('res.notSolved');
 function stopReplay() { clearInterval(timer); timer = null; }
@@ -176,10 +191,12 @@ function showGame(g) {
   $('hDetail').innerHTML = `<div class="hgame"><div class="dhead"><h2>${title}</h2><div class="lbl">${head} · ${esc(when(g.t))}</div></div>
     <div id="hgBoards" class="hboards"></div>
     <div class="hgctl"><button class="ghost" id="hgPlay">▶ ${t('h.replay')}</button><span id="hgClock" class="lbl"></span></div></div>`;
+  // vaste openingen van deze speler (zelfde eerste woorden in 3+ bewaarde potjes)
+  const myR = routines((st?.hist?.games || []).map(x => x.me || {}));
   const draw = upto => {
     if (!$('hgBoards')) return;
-    $('hgBoards').innerHTML = boardHtml(g.me, who, (solo ? '' : esc(g.r[0]) + ' · ') + result(g.me), upto)
-      + (solo ? '' : boardHtml(g.op, opp, esc(g.r[1]) + ' · ' + result(g.op), upto));
+    $('hgBoards').innerHTML = boardHtml(g.me, who, (solo ? '' : esc(g.r[0]) + ' · ') + result(g.me), upto, g.ac, myR)
+      + (solo ? '' : boardHtml(g.op, opp, esc(g.r[1]) + ' · ' + result(g.op), upto, g.opac || (g.ac ? [] : null)));
   };
   draw(Infinity);
   $('hgPlay').onclick = () => {

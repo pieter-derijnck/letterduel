@@ -409,3 +409,8 @@ a.btnlink:hover{background:var(--panel)}
 .aspTable th{text-align:left;color:var(--mute);font-weight:500;font-size:13px;padding:6px 8px}
 .aspTable td{padding:6px 8px;border-top:1px solid var(--line)}
 button.sm{min-height:32px;padding:0 10px;font-size:13px}
+
+/* nauwkeurigheid per gok in de geschiedenis */
+.hb-a{font-size:12px;white-space:nowrap}
+.hb-a .gq{font-weight:700}
+.hb-a .gq.top{color:var(--ok)} .hb-a .gq.good{color:#7fd9a8} .hb-a .gq.ok{color:var(--near)} .hb-a .gq.weak{color:#ff8a70}
