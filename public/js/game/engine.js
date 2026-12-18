@@ -504,8 +504,8 @@ export function createEngine({ store, words, now = Date.now }) {
   /** Eén nog niet geanalyseerd potje per tik (zo blijft de server vlot).
    *  De anti-cheat-analyse gaat naar secrets/ana_{uid}; de nauwkeurigheid per gok (ook die van de
    *  tegenstander) komt bij het potje in de geschiedenis te staan: ac / opac = [[gok, kandidaten, eff%]]. */
-  const AC_V = 2; // versie van ac/opac: hoger zetten = alles opnieuw berekenen
-  const acOf = a => a.map(x => [x.i, x.N, Math.round(x.eff * 100)]);
+  const AC_V = 3; // versie van ac/opac: hoger zetten = alles opnieuw berekenen
+  const acOf = a => a.map(x => x.c ? [x.i, x.N, Math.round(x.eff * 100), x.c] : [x.i, x.N, Math.round(x.eff * 100)]);
   function anaStep() {
     for (const [path, h] of store.entries()) {
       if (!path.startsWith('history/') || path.split('/').length !== 2) continue;

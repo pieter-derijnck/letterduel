@@ -58,7 +58,7 @@ export function createAnalyzer({ VALID, ANS }) {
         for (const c of cs.length <= 60 ? cs : []) { const x = expected(c, cs); if (x < best) best = x; }
         best = Math.min(best, e);
         const eff = n - best > 1e-9 ? Math.max(0, (n - e) / (n - best)) : 1;
-        out.push({ i, N, eff: Math.round(eff * 1000) / 1000, pct: Math.round(1000 * (worse + same / 2) / sample.length) / 1000,
+        out.push({ i, N, eff: Math.round(eff * 1000) / 1000, ...(N <= 6 ? { c: cands.map(a => String.fromCharCode(...a.map(x => x + 97))) } : {}), pct: Math.round(1000 * (worse + same / 2) / sample.length) / 1000,
           dt: b.ts?.[i] != null && b.ts?.[i - 1] != null ? b.ts[i] - b.ts[i - 1] : null, aw: b.aw?.[i] ?? null });
       }
       const pn = patNum(p[i]);
