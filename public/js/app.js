@@ -33,6 +33,9 @@ function show(v) {
   // Ranglijst: links de lijst, rechts het profiel van wie je aanklikt.
   // Profiel ('geschiedenis'): hetzelfde profielpaneel, maar alleen jij en over de volle breedte.
   const page = v === 'geschiedenis' ? 'ranglijst' : v;
+  // Nieuwe pagina: bovenaan beginnen (anders start een potje half weggescrold op gsm).
+  if ($('v-' + page)?.hidden) scrollTo(0, 0);
+  document.documentElement.classList.toggle('ingame', page === 'game');
   for (const s of ['spelen', 'ranglijst', 'vrienden', 'vergelijk', 'admin', 'game']) $('v-' + s).hidden = s !== page;
   $('v-ranglijst').classList.toggle('profPage', v === 'geschiedenis');
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
@@ -443,6 +446,7 @@ function newGame(o) {
   $('gPts').textContent = ''; $('side').hidden = soloLike(game);
   setModeLabel();
   $('quitBtn').hidden = false; $('clock').classList.remove('low'); $('clockLbl').textContent = '';
+  syncTyper(); focusTyper();
 }
 function setModeLabel() {
   if (!game) return;
@@ -598,6 +602,7 @@ function pushLive() {
 const fmtTime = ms => { const s = ms / 1000; return Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0'); };
 function begin(elapsed = 0) {
   game.start = performance.now() - elapsed; game.live = true;
+  focusTyper();
   game.timer = setInterval(() => {
     const el = performance.now() - game.start;
     if (soloLike(game)) { $('clock').textContent = fmt(el); return; }
@@ -623,6 +628,7 @@ function key(k) {
     t && (t.classList.remove('pop'), void t.offsetWidth, t.classList.add('pop'));
   }
   paintRow(game.guesses.length);
+  syncTyper();
   pushLive();
 }
 async function submit() {
@@ -649,7 +655,7 @@ async function submit() {
     if (game !== g) return;
     if (r.timeUp) return finish(false, false, r);
   }
-  g.guesses.push(word); g.pats.push(r.pattern); g.cur = '';
+  g.guesses.push(word); g.pats.push(r.pattern); g.cur = ''; syncTyper();
   paintRow(g.guesses.length - 1); paintKeys(); say('');
   if (r.pattern !== '22222' || !soloLike(g)) playGuess(r.pattern);
   if (r.done) finish(r.solved, false, r);
@@ -667,7 +673,7 @@ function duelLost(err) {
 async function finish(solved, left, r) {
   if (game.done) return;
   const g = game;
-  g.done = true; g.live = false;
+  g.done = true; g.live = false; typerOff();
   g.ms = Math.round(performance.now() - g.start); $('quitBtn').hidden = true;
   if (g.mode === 'daily') {
     clearInterval(g.timer);
@@ -692,7 +698,7 @@ async function finish(solved, left, r) {
 function endGame() {
   if (!game) return;
   clearInterval(game.timer); clearInterval(game.botTimer); game.unsub && game.unsub(); game.unsubLive && game.unsubLive();
-  game = null; route(); queueNote('');
+  game = null; typerOff(); route(); queueNote('');
   if (!searching) { $('findBtn').disabled = false; $('cancelBtn').hidden = true; toast(''); }
 }
 $('quitBtn').onclick = () => {
@@ -700,15 +706,60 @@ $('quitBtn').onclick = () => {
   if (!game.live && !soloLike(game)) return;
   modal(`<h2>${t('quit.title')}</h2><p class="sub" style="margin:0">${game.mode === 'daily' ? t('quit.daily') : game.mode === 'solo' ? t('quit.solo') : t('quit.duel')}</p><div class="row" style="display:flex;gap:10px"><button class="go" id="qy">${t('quit.yes')}</button><button class="ghost" id="qn">${t('quit.no')}</button></div>`);
   $('qy').onclick = () => { closeModal(); if (game && !game.done && !game.busy) finish(false, true); };
-  $('qn').onclick = closeModal;
+  $('qn').onclick = () => { closeModal(); focusTyper(); };
 };
 $('kb').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) { key(b.dataset.k); b.blur(); } });
 addEventListener('keydown', e => {
+  if (e.target === typer) return; // het gsm-toetsenbord loopt via het verborgen invoerveld hieronder
   if (!$('overlay').hidden || e.ctrlKey || e.metaKey || e.altKey || !game) return;
   if (e.key === 'Enter') { e.preventDefault(); key('enter'); }
   else if (e.key === 'Backspace') key('back');
   else if (/^[a-zA-Z]$/.test(e.key)) key(e.key.toLowerCase());
 });
+
+/* ---------- gsm: het gewone toetsenbord van de telefoon ----------
+ * Op een aanraakscherm typ je in een onzichtbaar invoerveld, zodat de telefoon zijn eigen
+ * toetsenbord toont (met trillen, eigen indeling, swipe enz.). Het letterbord onder het speelveld
+ * blijft staan als overzicht van de kleuren en werkt ook nog als je erop tikt. */
+const touch = matchMedia('(pointer: coarse)').matches;
+document.documentElement.classList.toggle('touch', touch);
+const typer = $('typer');
+const canType = () => touch && game && !game.done && !game.lost && $('overlay').hidden;
+function syncTyper() { const v = game?.cur || ''; if (typer.value !== v) typer.value = v; }
+function focusTyper() { if (canType() && document.activeElement !== typer) typer.focus({ preventScroll: true }); updTypeBtn(); }
+function typerOff() { if (document.activeElement === typer) typer.blur(); typer.value = ''; updTypeBtn(); }
+function updTypeBtn() { $('typeBtn').hidden = !canType() || document.activeElement === typer; }
+typer.addEventListener('input', () => {
+  if (!game || !game.live || game.done || game.busy) return syncTyper();
+  const v = typer.value.toLowerCase().replace(/[^a-z]/g, '').slice(0, 5), before = game.cur;
+  if (v !== before) {
+    game.cur = v;
+    if (v.length > before.length) {
+      play('type');
+      const tile = $('board').children[game.guesses.length]?.children[v.length - 1];
+      tile && (tile.classList.remove('pop'), void tile.offsetWidth, tile.classList.add('pop'));
+    }
+    paintRow(game.guesses.length); pushLive();
+  }
+  syncTyper();
+});
+typer.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); key('enter'); } });
+$('typerForm').onsubmit = e => { e.preventDefault(); key('enter'); };
+typer.addEventListener('focus', () => { syncTyper(); updTypeBtn(); });
+typer.addEventListener('blur', updTypeBtn);
+$('typeBtn').onclick = focusTyper;
+$('board').addEventListener('click', focusTyper);
+// Tikken op het letterbord mag het toetsenbord van de telefoon niet sluiten.
+$('kb').addEventListener('pointerdown', e => { if (touch && document.activeElement === typer) e.preventDefault(); });
+// Het speelveld past zich aan de ruimte boven het toetsenbord van de telefoon aan.
+const vv = window.visualViewport;
+function fitViewport() {
+  const st = document.documentElement.style;
+  st.setProperty('--vvh', Math.round(vv ? vv.height : innerHeight) + 'px');
+  st.setProperty('--vvt', Math.round(vv ? vv.offsetTop : 0) + 'px');
+  document.documentElement.classList.toggle('kbopen', !!vv && vv.height < innerHeight - 120);
+}
+vv?.addEventListener('resize', fitViewport); vv?.addEventListener('scroll', fitViewport); addEventListener('resize', fitViewport); fitViewport();
 
 /* ---------- solo ladder (de spelmotor kiest het woord bij je rating) ---------- */
 document.querySelectorAll('[data-bot]').forEach(b => { b.onclick = () => startBotDuel(b.dataset.bot); });

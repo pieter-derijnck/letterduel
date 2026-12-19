@@ -426,3 +426,65 @@ button.sm{min-height:32px;padding:0 10px;font-size:13px}
 .cmpWins.best{color:var(--ok)}
 .cmpSec .cmpTable tr:last-child{border-bottom:0}
 .cmpSec .cmpTable td{font-size:15px;padding:7px 8px}
+
+/* ==========================================================================
+   Gsm / aanraakscherm
+   ========================================================================== */
+button,a,input{touch-action:manipulation}
+/* verborgen invoerveld dat het toetsenbord van de telefoon oproept */
+#typerForm{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;top:0;left:0}
+#typer{font-size:16px;width:1px;min-height:0;padding:0;border:0;color:transparent;caret-color:transparent;background:transparent}
+#typeBtn{display:block;margin:0 auto 10px;min-height:38px}
+#v-game>#game>div:first-child{position:relative}
+
+/* compactere kop op smalle schermen */
+@media(max-width:600px){
+  header{gap:8px 12px;padding:10px 12px}
+  .logo{font-size:22px}.logo b{width:28px;height:28px;font-size:16px}
+  nav{order:3;width:100%;margin:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:2px}
+  nav::-webkit-scrollbar{display:none}
+  nav a{padding:8px 12px;white-space:nowrap}
+  .hdrR{margin-left:auto;gap:8px}
+  #who{font-size:13px}
+  main{padding:14px 12px 32px}
+  .card{padding:18px}
+}
+.modal{max-height:calc(100dvh - 32px);overflow:auto}
+
+/* Tijdens een potje op een aanraakscherm: alles past in het zichtbare stuk boven het toetsenbord. */
+.touch.ingame,.touch.ingame body{overflow:hidden;overscroll-behavior:none}
+.touch.ingame header,.touch.ingame .about,.touch.ingame footer{display:none}
+.touch.ingame #v-game{position:fixed;left:0;right:0;top:var(--vvt,0);height:var(--vvh,100dvh);z-index:5;background:var(--bg);display:flex;flex-direction:column;padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+.touch.ingame #game{display:flex;flex-direction:column;align-items:stretch;gap:8px;flex:1;min-height:0}
+.touch.ingame #game>div:first-child{display:flex;flex-direction:column;flex:1;min-height:0}
+.touch.ingame #side{order:-1;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;justify-items:start;gap:0 12px;padding:8px 12px;border-radius:12px;text-align:left}
+.touch.ingame #side>*{grid-column:1}
+.touch.ingame #side .nm{line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.touch.ingame #side .oppAch{display:none}
+.touch.ingame #side .lbl{font-size:12px;line-height:1.3}
+.touch.ingame #oppMini{grid-column:2;grid-row:1/span 4}
+.touch.ingame .mini{gap:2px}.touch.ingame .mini div{gap:2px}
+.touch.ingame .mini span{width:9px;height:9px;border-radius:2px}
+.touch.ingame .mini.spec{gap:3px}.touch.ingame .mini.spec div{gap:3px}
+.touch.ingame .mini.spec span{width:22px;height:22px;font-size:11px;border-radius:4px}
+.touch.ingame .hud{margin-bottom:4px;flex-wrap:nowrap}
+.touch.ingame #clock{font-size:26px}
+.touch.ingame .pts{font-size:18px;white-space:nowrap}
+.touch.ingame .hud>div:first-child{min-width:0;flex:1}
+.touch.ingame #gMode{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.touch.ingame .clockBox{flex:1}
+.touch.ingame #clockLbl{font-size:11px;line-height:1.25}
+.touch.ingame #quitBtn{flex:none}
+.touch.ingame #quitBtn{min-height:36px;padding:0 12px}
+.touch.ingame #msg{min-height:22px;margin-bottom:4px;font-size:15px;line-height:22px}
+.touch.ingame #board{flex:1;min-height:0;width:100%;container-type:size;align-content:center;gap:5px;margin:0 auto 8px}
+.touch.ingame #board .r{gap:5px;justify-content:center}
+.touch.ingame #board .t{width:min(62px,calc((100cqw - 20px)/5),calc((100cqh - 25px)/6));font-size:min(30px,calc((100cqh - 25px)/6*.55),calc((100cqw - 20px)/5*.55))}
+.touch.ingame #kb{gap:5px;width:100%}
+.touch.ingame #kb div{gap:4px}
+.touch.ingame #kb button{min-height:36px;border-radius:7px;font-size:15px}
+.touch.ingame #kb button.w{font-size:11px}
+.touch.ingame .queue{padding:6px 10px;margin-bottom:6px}
+/* Toetsenbord van de telefoon open (weinig hoogte): letterbord kleiner */
+.touch.ingame.kbopen #kb button{min-height:28px;font-size:13px}
+.touch.ingame.kbopen #side{padding:6px 10px}
