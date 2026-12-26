@@ -79,7 +79,8 @@ export function createEngine({ store, words, now = Date.now }) {
     }
     put('history/' + uid, out);
   }
-  const board = (p, lv) => ({ g: lv?.guesses || [], p: p?.rows || [], ts: p?.ts || [], s: !!p?.solved, ms: p?.ms ?? null, ...(p?.left ? { l: 1 } : {}), ...(lv?.aw ? { aw: lv.aw } : {}), ...(lv?.jumps ? { j: lv.jumps } : {}) });
+  const board = (p, lv) => ({ g: lv?.guesses || [], p: p?.rows || [], ts: p?.ts || [], s: !!p?.solved, ms: p?.ms ?? null, ...(p?.left ? { l: 1 } : {}), ...(lv?.aw ? { aw: lv.aw } : {}), ...(lv?.fast ? { f: lv.fast } : {}) });
+  const FAST_MS = 80; // 5 letters in 80 ms of minder: geen mens typt zo snel
   const awMs = x => Math.max(0, Math.min(600000, Math.round(+x) || 0));
 
   /* ---------- duel afrekenen ---------- */
@@ -251,7 +252,7 @@ export function createEngine({ store, words, now = Date.now }) {
       return base;
     },
     /** Een gok in een duel. Het antwoord geeft alleen het kleurpatroon terug. */
-    guess({ uid, mid, word, aw }) {
+    guess({ uid, mid, word, aw, tt }) {
       liveMatch(uid, mid);
       const p = get(pPath(mid, uid));
       if (!p) fail('not_started', 'eerst starten');
@@ -264,20 +265,22 @@ export function createEngine({ store, words, now = Date.now }) {
       // p (kleuren) is voor iedereen zichtbaar; de woorden zelf staan in live (afgeschermd)
       put(pPath(mid, uid), { ...p, rows: [...p.rows, pattern], ts: [...(p.ts || []), Math.min(DUEL_MS, el)], n, done, solved, ms: Math.min(DUEL_MS, el) });
       const lv = get(livePath(mid, uid)) || {};
-      put(livePath(mid, uid), { ...lv, guesses: [...(lv.guesses || []), word], aw: [...(lv.aw || []), awMs(aw)], cur: '' });
+      // tt = tijd van de eerste tot de vijfde letter; zo kort kan je niet typen, een script of plakken wel
+      const fast = Number.isFinite(tt) && tt >= 0 && tt <= FAST_MS;
+      put(livePath(mid, uid), { ...lv, guesses: [...(lv.guesses || []), word], aw: [...(lv.aw || []), awMs(aw)], cur: '', ...(fast ? { fast: (lv.fast || 0) + 1 } : {}) });
       if (done) settle(mid);
       return { pattern, n, done, solved };
     },
     /** Wat je nu typt (alleen zichtbaar voor een tegenstander die al klaar is). */
-    typing({ uid, mid, cur }) {
+    typing({ uid, mid, cur, n }) {
       liveMatch(uid, mid);
       if (typeof cur !== 'string' || !/^[a-z]{0,5}$/.test(cur)) fail('bad_args');
       const p = get(pPath(mid, uid));
       if (!p || p.done) return { ok: false };
       const lv = get(livePath(mid, uid)) || { guesses: [] };
-      // van leeg naar 5 letters in één update (250 ms): sneller dan typen
-      const jump = !(lv.cur || '').length && cur.length === 5;
-      if (lv.cur !== cur) put(livePath(mid, uid), { ...lv, cur, ...(jump ? { jumps: (lv.jumps || 0) + 1 } : {}) });
+      // update van een rij die intussen al ingediend is (kwam na de gok aan): negeren
+      if (n != null && n !== (lv.guesses || []).length) return { ok: false };
+      if (lv.cur !== cur) put(livePath(mid, uid), { ...lv, cur });
       return { ok: true };
     },
     quit({ uid, mid }) {
@@ -504,7 +507,7 @@ export function createEngine({ store, words, now = Date.now }) {
   // secrets/admins = { uids }  ·  secrets/ban_{uid} = { until|null, reason, by, at }
   // secrets/ana_{uid} = { g: { 'k:id': { t, k, id, w, n, solved, a, j, d } } }  ·  secrets/acseen = { uid: { conf, at } }
   let analyzer = null, summaryLogged = false;
-  const ANA_V = 2; // hoger zetten = alles opnieuw analyseren
+  const ANA_V = 3; // hoger zetten = alles opnieuw analyseren
   const isAdmin = uid => !!get('secrets/admins')?.uids?.includes(uid);
   const needAdmin = uid => { if (!isAdmin(uid)) fail('forbidden', 'geen toegang'); };
   function activeBan(uid) {
@@ -516,7 +519,7 @@ export function createEngine({ store, words, now = Date.now }) {
   /** Eén nog niet geanalyseerd potje per tik (zo blijft de server vlot).
    *  De anti-cheat-analyse gaat naar secrets/ana_{uid}; de nauwkeurigheid per gok (ook die van de
    *  tegenstander) komt bij het potje in de geschiedenis te staan: ac / opac = [[gok, kandidaten, eff%]]. */
-  const AC_V = 4; // versie van ac/opac: hoger zetten = alles opnieuw berekenen
+  const AC_V = 5; // versie van ac/opac: hoger zetten = alles opnieuw berekenen
   const acOf = a => a.map(x => x.c ? [x.i, x.N, Math.round(x.eff * 100), x.c] : [x.i, x.N, Math.round(x.eff * 100)]);
   function anaStep() {
     for (const [path, h] of store.entries()) {
@@ -526,7 +529,7 @@ export function createEngine({ store, words, now = Date.now }) {
       const uid = path.split('/')[1], key = 'secrets/ana_' + uid, old = get(key), ana = old?.v === ANA_V ? old : { v: ANA_V, g: {} };
       const g = h.games[idx];
       analyzer ??= createAnalyzer(words);
-      const res = { t: g.t, k: g.k, id: g.id, w: g.w, n: g.me.p.length, solved: !!g.me.s, a: analyzer.analyze(g.me), ...(g.me.j ? { j: g.me.j } : {}), ...(g.d != null ? { d: g.d } : {}), ...(g.on ? { on: g.on } : {}), b: { g: g.me.g, p: g.me.p, ts: g.me.ts || [], aw: g.me.aw || [] } };
+      const res = { t: g.t, k: g.k, id: g.id, w: g.w, n: g.me.p.length, solved: !!g.me.s, a: analyzer.analyze(g.me), ...(g.me.f ? { f: g.me.f } : {}), ...(g.d != null ? { d: g.d - (g.b || 0) - (g.sb || 0) } : {}), ...(g.on ? { on: g.on } : {}), b: { g: g.me.g, p: g.me.p, ts: g.me.ts || [], aw: g.me.aw || [] } };
       if (!ana.g[g.k + ':' + g.id]) {
         const all = { ...ana.g, [g.k + ':' + g.id]: res };
         const keep = Object.entries(all).sort((a, b) => b[1].t - a[1].t).slice(0, 120);

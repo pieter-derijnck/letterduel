@@ -594,8 +594,8 @@ function pushLive() {
     liveQueued = false;
     if (game !== g) return;
     if (g.done) return;
-    const cur = g.cur;
-    liveChain = liveChain.then(() => db.game('typing', { mid: g.mid, cur })).catch(() => {});
+    const cur = g.cur, n = g.guesses.length;
+    liveChain = liveChain.then(() => db.game('typing', { mid: g.mid, cur, n })).catch(() => {});
   }, 250);
 }
 
@@ -623,7 +623,10 @@ function key(k) {
   if (k === 'back') game.cur = game.cur.slice(0, -1);
   else if (k === 'enter') { submit(); return; }
   else if (/^[a-z]$/.test(k) && game.cur.length < 5) {
+    // hoe lang je over de 5 letters doet (voor de anti-cheat)
+    if (!game.cur) game.t0 = performance.now();
     game.cur += k; play('type');
+    if (game.cur.length === 5) game.tt = game.t0 == null ? null : Math.round(performance.now() - game.t0);
     const t = $('board').children[game.guesses.length]?.children[game.cur.length - 1];
     t && (t.classList.remove('pop'), void t.offsetWidth, t.classList.add('pop'));
   }
@@ -644,7 +647,7 @@ async function submit() {
     // De server kent het woord en geeft alleen het kleurpatroon terug.
     g.busy = true;
     const aw = takeAway();
-    try { r = g.mode === 'daily' ? await db.game('dailyGuess', { word, aw }) : g.mode === 'solo' ? await db.game('soloGuess', { id: g.sid, word, aw }) : await db.game('guess', { mid: g.mid, word, aw }); }
+    try { r = g.mode === 'daily' ? await db.game('dailyGuess', { word, aw }) : g.mode === 'solo' ? await db.game('soloGuess', { id: g.sid, word, aw }) : await db.game('guess', { mid: g.mid, word, aw, tt: g.tt ?? null }); }
     catch (err) {
       g.busy = false;
       if (err.code === 'invalid_word') return reject(t('g.invalid'));
@@ -733,7 +736,7 @@ typer.addEventListener('input', () => {
   if (!game || !game.live || game.done || game.busy) return syncTyper();
   const v = typer.value.toLowerCase().replace(/[^a-z]/g, '').slice(0, 5), before = game.cur;
   if (v !== before) {
-    game.cur = v;
+    game.cur = v; game.t0 = game.tt = null; // swipen of een woordsuggestie op een gsm mag een heel woord ineens geven
     if (v.length > before.length) {
       play('type');
       const tile = $('board').children[game.guesses.length]?.children[v.length - 1];

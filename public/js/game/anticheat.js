@@ -86,7 +86,7 @@ export function population(lists) {
 }
 
 /**
- * games: [{ t, k, id, w, n, solved, a: [analyse per gok], j: snelle invoer, d: ELO-verschil }], nieuwste eerst.
+ * games: [{ t, k, id, w, n, solved, a: [analyse per gok], f: snelle invoer, d: ELO-verschil zonder bonussen }], nieuwste eerst.
  * Geeft { conf (0-100), score, n, reasons: [{ id, ...waarden }], games: [verdachtste potjes] }.
  */
 /** Vaste openingen: dezelfde reeks eerste gokken (bv. abeng → scout) in ROUTINE_MIN potjes of meer, en
@@ -156,7 +156,7 @@ export function playerReport(games00, pop) {
   if (hardP.length >= 8 && hardS.length / hardP.length >= 0.9) add('clutch', (hardS.length / hardP.length - 0.8) * 8, { k: hardS.length, of: hardP.length });
 
   // 5. woorden die in één keer verschijnen (sneller dan typen)
-  const j = games.reduce((s, g) => s + (g.j || 0), 0), dg = games.filter(g => g.k !== 's').reduce((s, g) => s + (g.n || 0), 0);
+  const j = games.reduce((s, g) => s + (g.f || 0), 0), dg = games.filter(g => g.k !== 's').reduce((s, g) => s + (g.n || 0), 0);
   if (j >= 3 && j / Math.max(1, dg) >= 0.3) add('paste', 0.5 + j / Math.max(1, dg), { k: j, of: dg });
 
   // 6. uitslagen: heel weinig pogingen, ELO-sprong
@@ -172,7 +172,7 @@ export function playerReport(games00, pop) {
   // verdachtste potjes: hoogste gemiddelde eff, snelle sterke gokken, focusverlies
   const gs = games.filter(g => g.a?.length).map(g => {
     const e = g.a.reduce((s, x) => s + x.eff, 0) / g.a.length;
-    const s = e + 0.15 * g.a.filter(x => x.eff >= 0.97 && x.dt != null && x.dt < 6000).length + 0.1 * g.a.filter(x => x.aw >= 1500).length + 0.1 * (g.j || 0);
+    const s = e + 0.15 * g.a.filter(x => x.eff >= 0.97 && x.dt != null && x.dt < 6000).length + 0.1 * g.a.filter(x => x.aw >= 1500).length + 0.1 * (g.f || 0);
     return { ...g, eff: Math.round(e * 100), s };
   }).sort((a, b) => b.s - a.s).slice(0, 6).map(({ ra, ...g }) => ({ ...g, a: [...g.a, ...(ra || [])].sort((x, y) => x.i - y.i) }));
   return { conf, score: Math.round(score * 100) / 100, n, eff: Math.round(mean * 100), away: away.length, reasons, games: gs };

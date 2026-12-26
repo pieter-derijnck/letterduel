@@ -434,3 +434,42 @@ test('anti-cheat: vaste opening (abeng → scout) telt niet mee', async () => {
   const same = games.map(g => ({ ...g, b: { ...g.b, p: ['00000', ...g.b.p.slice(1)] } }));
   assert.equal(routines(same.map(g => g.b)).size, 0);
 });
+
+test('anti-cheat: snel typen telt niet als plakken, een script wel', async () => {
+  const { createEngine } = await import('../public/js/game/engine.js');
+  const run = tt => {
+    const docs = new Map(); let t = Date.parse('2026-12-20T12:00:00Z');
+    const store = { get: p => docs.get(p) ?? null, put: (p, d) => (d == null ? docs.delete(p) : docs.set(p, structuredClone(d))), entries: () => [...docs] };
+    const ANS = ['crane', 'ghost', 'plumb', 'brick', 'slate', 'fight'];
+    const e = createEngine({ store, words: { VALID: new Set(ANS), ANS, wordRating: () => 700 }, now: () => t });
+    const A = { uid: 'a', name: 'Anna' }, B = { uid: 'b', name: 'Bob' };
+    e.call(A, 'hello'); e.call(B, 'hello');
+    docs.set('matches/m', { status: 'live', mode: 'private', players: ['a', 'b'], liveAt: t, createdAt: t });
+    docs.set('secrets/m', { word: 'fight' });
+    docs.set('matches/m/p/a', { start: t, rows: [], ts: [], n: 0, done: false });
+    ANS.slice(0, 4).forEach((word, n) => {
+      t += 5000; e.call(A, 'guess', { mid: 'm', word, aw: 0, tt });
+      // de laatste live-update van deze rij komt pas na de gok aan
+      assert.equal(e.call(A, 'typing', { mid: 'm', cur: word, n }).ok, false);
+      assert.equal(docs.get('matches/m/live/a').cur, '');
+      assert.equal(e.call(A, 'typing', { mid: 'm', cur: 'gh', n: n + 1 }).ok, true);
+    });
+    return docs.get('matches/m/live/a').fast || 0;
+  };
+  assert.equal(run(240), 0);  // 60 ms per letter: heel snel, maar menselijk
+  assert.equal(run(null), 0); // gsm (swipen) of een oude open pagina
+  assert.equal(run(0), 4);    // script
+});
+
+test('anti-cheat: reeks- en inhaalbonus tellen niet mee als ELO-sprong', async () => {
+  const { createEngine } = await import('../public/js/game/engine.js');
+  const docs = new Map(), t = Date.parse('2026-12-20T12:00:00Z');
+  const store = { get: p => docs.get(p) ?? null, put: (p, d) => (d == null ? docs.delete(p) : docs.set(p, structuredClone(d))), entries: () => [...docs] };
+  const ANS = ['crane', 'ghost', 'slate'];
+  const e = createEngine({ store, words: { VALID: new Set(ANS), ANS, wordRating: () => 700 }, now: () => t });
+  docs.set('history/a', { games: [{ t, k: 'r', id: 'm', w: 'ghost', d: 40, b: 5, sb: 20, me: { g: ['crane', 'ghost'], p: ['00000', '22222'], ts: [1000, 9000], s: true, j: 2 } }] });
+  e.tick();
+  const g = docs.get('secrets/ana_a').g['r:m'];
+  assert.equal(g.d, 15);
+  assert.equal(g.j, undefined); // de oude, onbetrouwbare telling telt niet meer
+});

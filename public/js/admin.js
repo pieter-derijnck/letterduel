@@ -44,7 +44,7 @@ function boardHtml(g, upto = Infinity) {
 }
 function playerCard(r) {
   const st = r.ban ? (r.ban.until ? t('adm.timeoutUntil', { d: when(r.ban.until) }) : t('adm.banned')) : '';
-  const games = r.games.map((g, gi) => `<tr class="arow-g" data-g="${esc(r.uid)}|${gi}" tabindex="0" title="${esc(t('adm.open'))}"><td>${esc(when(g.t))}</td><td>${g.k === 's' ? 'solo' : g.k === 'r' ? 'ranked' : t('hist.private')}${g.on ? ' vs ' + esc(g.on) : ''}</td><td><b>${esc((g.w || '?').toUpperCase())}</b> ${g.solved ? g.n + '/6' : 'X'}</td><td>${g.eff}%</td><td>${g.a.map(guessCell).join(' ')}${g.j ? ` <span class="gq hot">⚡${g.j}</span>` : ''}</td></tr>${openG.has(r.uid + '|' + gi) ? `<tr class="adetail"><td colspan="5">${boardHtml(g)}</td></tr>` : ''}`).join('');
+  const games = r.games.map((g, gi) => `<tr class="arow-g" data-g="${esc(r.uid)}|${gi}" tabindex="0" title="${esc(t('adm.open'))}"><td>${esc(when(g.t))}</td><td>${g.k === 's' ? 'solo' : g.k === 'r' ? 'ranked' : t('hist.private')}${g.on ? ' vs ' + esc(g.on) : ''}</td><td><b>${esc((g.w || '?').toUpperCase())}</b> ${g.solved ? g.n + '/6' : 'X'}</td><td>${g.eff}%</td><td>${g.a.map(guessCell).join(' ')}${g.f ? ` <span class="gq hot">⚡${g.f}</span>` : ''}</td></tr>${openG.has(r.uid + '|' + gi) ? `<tr class="adetail"><td colspan="5">${boardHtml(g)}</td></tr>` : ''}`).join('');
   return `<div class="acard ${confCls(r.conf)}${r.seen ? ' seen' : ''}" data-uid="${esc(r.uid)}">
     <div class="ahead"><a class="nm" href="#speler/${encodeURIComponent(r.uid)}">${esc(r.name)}</a>${r.admin ? ' <span class="lbl">admin</span>' : ''}
       <div class="conf"><div class="bar"><i style="width:${r.conf}%"></i></div><b>${r.conf}%</b> <span class="lbl">${t('adm.conf')}</span></div></div>
